@@ -91,6 +91,8 @@ export function ProductLineBadges({ lines, className }: { lines: readonly Produc
   );
 }
 
+const contractLink = "ml-auto shrink-0 font-medium text-accent underline underline-offset-2 hover:decoration-2";
+
 /** What a product line's row says Stripe bills next: "Dec 15 · $1,200", with what kind of charge it is. */
 function NextCharge({ charge, unread }: { charge: UpcomingCharge | undefined; unread?: boolean }) {
   if (!charge) return <span className="text-faint">{unread ? "Couldn't check Stripe" : "Nothing scheduled"}</span>;
@@ -120,7 +122,8 @@ function NextCharge({ charge, unread }: { charge: UpcomingCharge | undefined; un
 /**
  * The Products card on a client: one row per product line, with what Stripe
  * bills next for it (a subscription's next charge, one scheduled to start, or
- * an unpaid invoice) and its contracts, a click away. Editors can change the
+ * an unpaid invoice) and its contract: "View contract" when it has one, "Add a contract" when
+ * it doesn't. Either opens every contract the client has, on that line's. Editors can change the
  * lines. When what they're subscribed to in Stripe belongs to a line, the
  * daily sync sets them again.
  *
@@ -192,9 +195,17 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread 
                 {upcoming === null ? null : (
                   <span className="min-w-0 flex-1">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} unread={unread} />}</span>
                 )}
-                <button type="button" onClick={() => setViewing(f)} className="ml-auto shrink-0 font-medium text-accent underline underline-offset-2 hover:decoration-2" aria-label={`View ${f} contract${count > 1 ? `s (${count})` : count ? "" : " (none yet)"}`}>
-                  View contract
-                </button>
+                {count ? (
+                  <button type="button" onClick={() => setViewing(f)} className={contractLink} aria-label={`View ${f} contract${count > 1 ? `s (${count})` : ""}`}>
+                    View contract
+                  </button>
+                ) : canEdit ? (
+                  <button type="button" onClick={() => setViewing(f)} className={contractLink} aria-label={`Add a ${f} contract`}>
+                    Add a contract
+                  </button>
+                ) : (
+                  <span className="ml-auto shrink-0 text-faint">No contract</span>
+                )}
               </li>
             );
           })}
@@ -202,7 +213,7 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread 
       ) : (
         <p className="pt-1 text-[13px] text-faint">No products yet</p>
       )}
-      {viewing ? <ContractsDialog key={viewing} clientId={clientId} line={viewing} contracts={contracts.filter((c) => c.productLine === viewing)} onClose={() => setViewing(null)} /> : null}
+      {viewing ? <ContractsDialog key={viewing} clientId={clientId} line={viewing} lines={shown} contracts={contracts} onClose={() => setViewing(null)} /> : null}
     </SideCard>
   );
 }
