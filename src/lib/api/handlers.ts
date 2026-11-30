@@ -11,6 +11,7 @@ import { dayBounds } from "@/lib/crm/activities";
 import * as chat from "@/lib/chat/service";
 import * as activities from "@/lib/crm/service/activities";
 import * as clients from "@/lib/crm/service/clients";
+import * as contracts from "@/lib/crm/service/contracts";
 import * as drafts from "@/lib/crm/service/drafts";
 import * as fileService from "@/lib/crm/service/files";
 import { fileDetails, listFolders, recordsFor } from "@/lib/crm/files";
@@ -235,6 +236,21 @@ export const handlers: { [K in OperationId]: Handler<Operations[K]> } = {
   async deleteClientMetric(a, { params }) {
     await clients.deleteClientMetric(a, params.metricId, params.id);
     return deleted(params.metricId);
+  },
+  async listClientContracts(_a, { params, query }) {
+    return { data: await q.clientContracts(params.id, query), nextCursor: null };
+  },
+  async addClientContract(a, { params, body }) {
+    const { id } = await contracts.addClientContract(a, params.id, body);
+    return (await q.clientContracts(params.id)).find((c) => c.id === id);
+  },
+  async updateClientContract(a, { params, body }) {
+    await contracts.updateClientContract(a, params.contractId, body, params.id);
+    return (await q.clientContracts(params.id)).find((c) => c.id === params.contractId);
+  },
+  async deleteClientContract(a, { params }) {
+    await contracts.deleteClientContract(a, params.contractId, params.id);
+    return deleted(params.contractId);
   },
 
   // Tasks

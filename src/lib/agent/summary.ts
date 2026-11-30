@@ -6,6 +6,7 @@ import { getDb, schema } from "@/db";
 import { activityLive, aliased } from "@/lib/crm/activity-archive";
 import { getAppData } from "@/lib/crm/context";
 import { organizationsOfClient } from "@/lib/crm/client-organizations";
+import { clientContracts } from "@/lib/api/queries";
 import { clientPeople, clientsOfOrganization, getClient, getOrganization, getPerson, metricsOf, otherOrganizationsOfClient, peopleOf } from "@/lib/crm/records";
 import { productDescriber } from "@/lib/product-rules";
 import { formatMoney, personName } from "@/lib/format";
@@ -201,6 +202,24 @@ export async function recordContext(entity: SummaryEntity, id: string): Promise<
       sections.push(["## Performance over time", ...[...byLabel].map(([label, list]) => `${label}: ${list.slice(-6).map((m) => `${m.value} (${d(m.period)})`).join(", ")}`)].join("\n"));
     }
     sections.push(await billingSection(await customersOfClient(id), d, client));
+    // After billing, and said to rank below it: a contract is what was signed once, billing is what's true now.
+    const contracts = await clientContracts(id);
+    if (contracts.length)
+      sections.push(
+        [
+          "## Contracts (background; billing above is what they have and pay now)",
+          "Contracts go out of date, and clients pause and come back without signing again. Go by the billing. Only mention a contract when it differs from the billing in a way worth knowing.",
+          ...contracts.slice(0, 8).map((c) =>
+            [
+              `${c.productLine}: ${c.name} (${c.active ? "active" : "inactive"}${c.startsOn ? `, starts ${c.startsOn}` : ""}${c.endsOn ? `, ends ${c.endsOn}` : ""})`,
+              c.notes ? `notes: ${c.notes.replace(/\s+/g, " ").slice(0, 300)}` : null,
+              c.file?.keyFacts ? `terms: ${c.file.keyFacts.replace(/\s+/g, " ").slice(0, 600)}` : c.file?.description ? `about: ${c.file.description.replace(/\s+/g, " ").slice(0, 300)}` : c.url ? "a link; its text isn't in the CRM" : null,
+            ]
+              .filter(Boolean)
+              .join("; "),
+          ),
+        ].join("\n"),
+      );
     const peopleIds = [...new Set([client.personId, ...accountPeople.map((p) => p.id)].filter((x): x is string => !!x))].slice(0, MAX_PEOPLE);
     markRoles([...(person ? [person] : []), ...accountPeople], client.personId);
     if (accountPeople.length) sections.push(["## People at the account", ...accountPeople.slice(0, MAX_PEOPLE).map((p) => `${personName(p)}${p.title ? `, ${p.title}` : ""}${roleOf(p)}`)].join("\n"));

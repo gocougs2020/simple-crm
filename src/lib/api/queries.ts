@@ -1,4 +1,5 @@
 import "server-only";
+import type { ProductFamily } from "@/lib/product-rules";
 import { folderLabel } from "@/lib/folder-tree";
 import { cadenceLabel } from "@/lib/agent/schedule-rules";
 import type { JobRow } from "@/lib/agent/schedules";
@@ -343,6 +344,41 @@ export async function clientPeople(ctx: Ctx, clientId: string) {
     const org = orgs.find((o) => o.id === r.person.organizationId);
     return { ...toPerson(ctx, { person: r.person, organizationName: org?.name ?? null, organizationTags: org?.tags ?? null }), source: r.source };
   });
+}
+
+/**
+ * A client's contracts, active ones first, then newest. An uploaded contract
+ * comes with what was read from its file (description and key facts): the
+ * contract's language, as far as the CRM has it. A link's contract lives
+ * outside the CRM, so only its details and notes are here.
+ */
+export async function clientContracts(clientId: string, f: { productLine?: ProductFamily; active?: boolean } = {}) {
+  const db = await getDb();
+  await assertExists("client", clientId);
+  const c = schema.clientContracts;
+  const fl = schema.files;
+  const rows = await db
+    .select({ c, fileName: fl.name, fileDescription: fl.description, fileNotes: fl.contentNotes, fileDeletedAt: fl.deletedAt })
+    .from(c)
+    .leftJoin(fl, eq(fl.id, c.fileId))
+    .where(and(eq(c.clientId, clientId), f.productLine ? eq(c.productLine, f.productLine) : undefined, f.active === undefined ? undefined : eq(c.active, f.active)))
+    .orderBy(desc(c.active), desc(c.createdAt))
+    .limit(500);
+  return rows.map(({ c: r, fileName, fileDescription, fileNotes, fileDeletedAt }) => ({
+    id: r.id,
+    clientId: r.clientId,
+    productLine: r.productLine,
+    name: r.name,
+    active: r.active,
+    startsOn: r.startsOn,
+    endsOn: r.endsOn,
+    notes: r.notes,
+    url: r.url,
+    file: r.fileId && fileName && !fileDeletedAt ? { id: r.fileId, name: fileName, description: fileDescription, keyFacts: fileNotes } : null,
+    createdBy: r.createdBy,
+    createdAt: iso(r.createdAt)!,
+    updatedAt: iso(r.updatedAt)!,
+  }));
 }
 
 export async function clientMetrics(clientId: string, label?: string) {

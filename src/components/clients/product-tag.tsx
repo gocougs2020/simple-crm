@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { Fragment, useState, useTransition } from "react";
-import { InformationCircleIcon } from "@heroicons/react/16/solid";
+import { ClockIcon, ExclamationCircleIcon, InformationCircleIcon } from "@heroicons/react/16/solid";
 import { useApp } from "@/components/app-context";
 import { Tag } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/menu";
@@ -105,9 +105,13 @@ function NextCharge({ charge }: { charge: UpcomingCharge | undefined }) {
         : "The next charge of their subscription in Stripe. An estimate: tax, proration and credits aren't counted.";
   return (
     <Tooltip content={about}>
-      <span tabIndex={0} className={clsx("rounded-sm tabular-nums", overdue ? "text-error" : "text-secondary")} suppressHydrationWarning>
-        {lead}
-        {shortDay(charge.at)} · {amount}
+      <span tabIndex={0} className={clsx("inline-flex items-start gap-1 rounded-sm tabular-nums", overdue ? "text-error" : "text-secondary")} suppressHydrationWarning>
+        {/* The words say it too: red for an overdue invoice, a gray clock for what's coming. */}
+        {overdue ? <ExclamationCircleIcon className="mt-px size-4 shrink-0 text-error" aria-hidden /> : <ClockIcon className="mt-px size-4 shrink-0 text-faint" aria-hidden />}
+        <span>
+          {lead}
+          {shortDay(charge.at)} · {amount}
+        </span>
       </span>
     </Tooltip>
   );

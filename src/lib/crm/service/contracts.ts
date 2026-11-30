@@ -1,48 +1,16 @@
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
-import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { actorUserId, assertCan, stamp, type Actor } from "@/lib/crm/actor";
 import { recordEvent } from "@/lib/crm/events";
-import { id, name, optionalId, optionalText } from "@/lib/crm/schemas";
+import { contractInput, contractPatch, id, type ContractInput, type ContractPatch } from "@/lib/crm/schemas";
 import { ActionError, NotFoundError } from "@/lib/errors";
-import { productFamilies } from "@/lib/product-rules";
+
+export type { ContractInput, ContractPatch };
 
 /** A client's contracts, one product line each: a link or an uploaded file, active or not. */
 
 const { clientContracts, clients, files, fileLinks } = schema;
-
-const day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.")
-  .nullable()
-  .optional()
-  .transform((v) => v || null);
-
-/** Links open in the browser, so only web addresses are kept. */
-const link = z
-  .string()
-  .trim()
-  .max(2000)
-  .nullable()
-  .optional()
-  .transform((v) => v || null)
-  .refine((v) => v === null || /^https?:\/\/[^\s.]\S*\.\S+$/i.test(v), "Enter the full link, starting with https://.");
-
-export const contractInput = z.object({
-  productLine: z.enum(productFamilies),
-  name: name("a name for the contract", 160),
-  url: link,
-  fileId: optionalId,
-  active: z.boolean().default(true),
-  startsOn: day,
-  endsOn: day,
-  notes: optionalText(2000),
-});
-export type ContractInput = z.input<typeof contractInput>;
-
-const contractPatch = contractInput.omit({ productLine: true }).partial();
-export type ContractPatch = z.input<typeof contractPatch>;
 
 function assertSource(c: { url: string | null; fileId?: string | null }) {
   if (!c.url && !c.fileId) throw new ActionError("Add the contract's link, or upload the contract.");
@@ -63,10 +31,11 @@ async function assertClientFile(clientId: string, fileId: string) {
   if (!linked) throw new ActionError("That file isn't on this client. Upload the contract here.");
 }
 
-async function getContract(contractId: string) {
+/** With `clientId` (the API names the client in the path), a contract of another client reads as not found. */
+async function getContract(contractId: string, clientId?: string) {
   const db = await getDb();
   const [row] = await db.select().from(clientContracts).where(eq(clientContracts.id, id.parse(contractId)));
-  if (!row) throw new NotFoundError("That contract was removed. Reload to see what's there now.");
+  if (!row || (clientId && row.clientId !== clientId)) throw new NotFoundError("That contract was removed. Reload to see what's there now.");
   return row;
 }
 
@@ -88,10 +57,10 @@ export async function addClientContract(a: Actor, clientId: string, input: Contr
 }
 
 /** Edits a contract. Giving it a link drops its file, and the other way round: the file itself stays on the client's Files. */
-export async function updateClientContract(a: Actor, contractId: string, patch: ContractPatch) {
+export async function updateClientContract(a: Actor, contractId: string, patch: ContractPatch, clientId?: string) {
   assertCan(a, "records:write");
   const data = contractPatch.parse(patch);
-  const before = await getContract(contractId);
+  const before = await getContract(contractId, clientId);
   // Only what was sent changes: zod's defaults and transforms fill in the rest otherwise.
   const set: Partial<typeof clientContracts.$inferInsert> = {};
   for (const key of ["name", "url", "fileId", "active", "startsOn", "endsOn", "notes"] as const) if (key in patch) Object.assign(set, { [key]: data[key] });
@@ -116,9 +85,9 @@ export async function updateClientContract(a: Actor, contractId: string, patch: 
 }
 
 /** Removes a contract from the client. An uploaded contract's file stays on the client's Files. */
-export async function deleteClientContract(a: Actor, contractId: string) {
+export async function deleteClientContract(a: Actor, contractId: string, clientId?: string) {
   assertCan(a, "records:write");
-  const before = await getContract(contractId);
+  const before = await getContract(contractId, clientId);
   const db = await getDb();
   await db.delete(clientContracts).where(eq(clientContracts.id, before.id));
   await recordEvent({ entityType: "client", entityId: before.clientId, action: "contract_removed", data: { name: before.name, productLine: before.productLine }, ...stamp(a) });

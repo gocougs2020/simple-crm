@@ -235,3 +235,37 @@ export const bytesUploadInput = z.object({
   folderId: z.uuid().nullable().optional().describe("Put it in this folder on the Files page."),
   description: z.string().trim().max(300).optional().describe("What's in it. Left out, one is written from the file a moment after it's uploaded."),
 });
+
+// ─── Contracts ───────────────────────────────────────────────────────────
+
+const contractDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.")
+  .nullable()
+  .optional()
+  .transform((v) => v || null);
+
+/** Links open in the browser, so only web addresses are kept. */
+const contractLink = z
+  .string()
+  .trim()
+  .max(2000)
+  .nullable()
+  .optional()
+  .transform((v) => v || null)
+  .refine((v) => v === null || /^https?:\/\/[^\s.]\S*\.\S+$/i.test(v), "Enter the full link, starting with https://.");
+
+export const contractInput = z.object({
+  productLine: z.enum(productFamilies),
+  name: name("a name for the contract", 160),
+  url: contractLink.describe("A link to the contract, like a Dropbox share link. Not together with fileId."),
+  fileId: optionalId.describe("An uploaded file that is on this client. Not together with url."),
+  active: z.boolean().default(true).describe("Whether the contract is in force."),
+  startsOn: contractDay.describe("YYYY-MM-DD."),
+  endsOn: contractDay,
+  notes: optionalText(2000),
+});
+export type ContractInput = z.input<typeof contractInput>;
+
+export const contractPatch = contractInput.omit({ productLine: true }).partial();
+export type ContractPatch = z.input<typeof contractPatch>;
