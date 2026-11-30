@@ -12,7 +12,7 @@ import { archivedToast } from "@/lib/format";
 import { entityLabels, type EntityType } from "@/lib/constants";
 
 /** Breadcrumb, title and the record's actions menu. */
-export function RecordHeader({ entity, id, title, sub, avatar, actions, archived }: { entity: EntityType; id: string; title: string; sub?: ReactNode; avatar?: ReactNode; actions?: ReactNode; archived?: boolean }) {
+export function RecordHeader({ entity, id, title, badge, sub, avatar, actions, archived }: { entity: EntityType; id: string; title: string; badge?: ReactNode; sub?: ReactNode; avatar?: ReactNode; actions?: ReactNode; archived?: boolean }) {
   const router = useRouter();
   const label = entityLabels[entity];
   return (
@@ -37,7 +37,11 @@ export function RecordHeader({ entity, id, title, sub, avatar, actions, archived
       <div className="flex flex-wrap items-center gap-3">
         {avatar}
         <div className="min-w-0 flex-1">
-          <h1 className="line-clamp-2 text-page-title break-words sm:truncate">{title}</h1>
+          {/* Badges sit beside the title and wrap under it when the name is long. */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 className="line-clamp-2 min-w-0 text-page-title break-words sm:truncate">{title}</h1>
+            {badge ? <span className="flex shrink-0 items-center gap-2">{badge}</span> : null}
+          </div>
           {sub ? <div className="mt-0.5 text-[13px] text-muted">{sub}</div> : null}
         </div>
         {/* On a phone the title keeps its row (with the menu) and the actions go underneath. */}
@@ -88,7 +92,7 @@ export function RecordBody({ side, children }: { side: ReactNode; children: Reac
   return (
     <div className="mx-auto grid max-w-[1400px] grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-5 lg:px-6 lg:py-5">
       <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto lg:pb-4 scroll-thin">{side}</aside>
-      <div className="flex min-w-0 flex-col gap-6">{children}</div>
+      <div className="flex min-w-0 flex-col gap-4">{children}</div>
     </div>
   );
 }

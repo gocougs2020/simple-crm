@@ -7,7 +7,6 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { BuildingOffice2Icon } from "@heroicons/react/24/outline";
 import { Composer } from "@/components/activity/composer";
-import { FocusLine } from "@/components/activity/focus-line";
 import { RecordSummary } from "@/components/records/record-summary";
 import { Timeline } from "@/components/activity/timeline";
 import { FilesCard } from "@/components/files/files-panel";
@@ -89,9 +88,9 @@ async function Organization({ params }: Pick<PageProps<"/organizations/[id]">, "
         }
       >
         <RecordSummary entity="organization" id={id} summary={org.summary} summaryAt={org.summaryAt} />
-        <FocusLine planned={tl.planned} lastContactAt={tl.lastContactAt} context={{ type: "organization", id }} />
         <Composer links={{ organizationId: id }} contacts={contacts} />
         <Timeline
+          lastContactAt={tl.lastContactAt}
           planned={tl.planned}
           pinned={tl.pinned}
           past={tl.past} hasMore={tl.hasMore} counts={tl.counts}

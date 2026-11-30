@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { currentRecordId } from "@/lib/crm/merged";
 import { Suspense } from "react";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { Composer } from "@/components/activity/composer";
-import { FocusLine } from "@/components/activity/focus-line";
 import { RecordSummary } from "@/components/records/record-summary";
 import { Timeline } from "@/components/activity/timeline";
 import { BillingCard } from "@/components/clients/billing-card";
-import { CategoryActions, CategoryBadge, CategoryDate, HealthBadge } from "@/components/clients/client-controls";
+import { CategoryActions, CategoryBadge, HealthBadge } from "@/components/clients/client-controls";
 import { PerformanceCard } from "@/components/clients/client-panels";
 import { ProductLinesCard } from "@/components/clients/product-tag";
 import { ProductsCard } from "@/components/clients/products-card";
@@ -22,9 +22,8 @@ import { ClientDetails, OrganizationCard } from "@/components/records/details";
 import { RecordBody, RecordHeader } from "@/components/records/record-header";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { recordTimeline } from "@/lib/crm/activities";
-import { getAppData } from "@/lib/crm/context";
 import { clientPeople, contractsOf, getClient, metricsOf, otherOrganizationsOfClient } from "@/lib/crm/records";
-import { formatMoney, personName } from "@/lib/format";
+import { personName } from "@/lib/format";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -57,9 +56,8 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const c = client.category;
   // Their own private mail with this record is on the timeline, for them alone.
   const viewer = await requireUser();
-  const [tl, app, metrics, associated, alsoTied, contracts] = await Promise.all([
+  const [tl, metrics, associated, alsoTied, contracts] = await Promise.all([
     recordTimeline("client", id, viewer.id),
-    getAppData(),
     metricsOf(id),
     clientPeople(client),
     otherOrganizationsOfClient(id),
@@ -75,9 +73,6 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
     detail: source === "contact" ? ["Contact", p.title].filter(Boolean).join(", ") : p.title,
     starred: p.decisionMaker,
   }));
-  const stage = app.pipelines.flatMap((p) => p.stages).find((s) => s.id === client.stageId);
-  // What Stripe bills them a month, after discounts. Past clients' subscriptions have ended, so there's nothing running to show.
-  const monthly = c === "past" ? 0 : client.stripeMrr;
 
   return (
     <>
@@ -86,31 +81,18 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
         id={id}
         title={client.name}
         archived={!!client.archivedAt}
-        sub={
+        badge={
           <>
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <CategoryBadge category={c} />
-              {c === "current" ? <HealthBadge health={client.health} /> : null}
-              {c === "prospective" ? (
-                <>
-                  <span className="text-[15px] font-semibold text-primary tabular-nums">{formatMoney(client.value, client.currency)}</span>
-                  {stage && client.value ? <span className="tabular-nums">· {formatMoney(Math.round((client.value * stage.probability) / 100), client.currency)} weighted</span> : null}
-                </>
-              ) : monthly ? (
-                <span className="text-[15px] font-semibold text-primary tabular-nums">
-                  {formatMoney(monthly, client.currency)}/mo
-                </span>
-              ) : null}
-            </span>
-            {/* Its own line, so on a phone the dates and names wrap together instead of leaving a stray "·". */}
-            <span className="mt-1 flex flex-wrap gap-x-1.5 text-muted [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:mr-1.5 [&>:not(:empty)~:not(:empty)]:before:content-['·']">
-              <span>
-                <CategoryDate category={c} startedOn={client.startedOn} endedOn={client.endedOn} expectedCloseDate={client.expectedCloseDate} />
-              </span>
-              {organization && organization.name !== client.name ? <span>{organization.name}</span> : null}
-              {person ? <span>{personName(person)}</span> : null}
-            </span>
+            <CategoryBadge category={c} />
+            {c === "current" ? <HealthBadge health={client.health} /> : null}
           </>
+        }
+        sub={
+          person ? (
+            <Link href={`/people/${person.id}`} className="rounded-sm hover:text-primary hover:underline">
+              {personName(person)}
+            </Link>
+          ) : null
         }
         actions={
           <span className="flex items-center gap-2">
@@ -150,9 +132,9 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
         }
       >
         <RecordSummary entity="client" id={id} summary={client.summary} summaryAt={client.summaryAt} />
-        <FocusLine planned={tl.planned} lastContactAt={tl.lastContactAt} context={{ type: "client", id, category: c }} />
         <Composer links={{ clientId: id }} recipient={contacts.find((c) => c.personId === client.personId) ?? contacts[0] ?? null} contacts={contacts} />
         <Timeline
+          lastContactAt={tl.lastContactAt}
           planned={tl.planned}
           pinned={tl.pinned}
           past={tl.past} hasMore={tl.hasMore} counts={tl.counts}

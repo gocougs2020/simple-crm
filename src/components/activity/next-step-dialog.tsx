@@ -32,7 +32,7 @@ export function NextStepDialog() {
   if (!req) return null;
   return (
     <Dialog open onOpenChange={(o) => !o && askNextStep(null)} title="What's next?" description={req.title} size="md">
-      <ScheduleNext clientId={req.clientId} compact onDone={() => askNextStep(null)} />
+      <ScheduleNext links={{ clientId: req.clientId }} compact onDone={() => askNextStep(null)} />
     </Dialog>
   );
 }
