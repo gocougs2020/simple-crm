@@ -160,11 +160,24 @@ export type StripeInvoice = {
   currency: string;
   created: number;
   due_date: number | null;
+  /** When Stripe next tries to charge it, for one it collects by itself. */
+  next_payment_attempt?: number | null;
+  /** When Stripe turns a draft into an invoice by itself. */
+  automatically_finalizes_at?: number | null;
+  /** False on a draft someone has to send by hand. */
+  auto_advance?: boolean | null;
   hosted_invoice_url: string | null;
   invoice_pdf?: string | null;
   description?: string | null;
   /** The first page of its lines (Stripe includes up to 10), for what it was for. */
   lines?: { data: InvoiceLine[]; has_more?: boolean } | null;
+};
+
+/** A subscription planned ahead in Stripe. One that hasn't started has no subscription yet: its first phase says what will be billed and from when. */
+export type StripeSchedule = {
+  id: string;
+  status: "not_started" | "active" | "completed" | "released" | "canceled";
+  phases: { start_date: number; currency?: string | null; items: { price: string | StripePrice; quantity?: number | null }[] }[];
 };
 
 export type StripeCharge = {
@@ -276,15 +289,22 @@ export const INVOICE_HISTORY = 60;
 
 /** Everything the billing card and its detail view show for one customer, in parallel. Saved cards need the key to read payment methods; without that they're left out. */
 export async function billingFor(accountId: string, customerId: string) {
-  const [customer, subs, invoices, charges, methods] = await Promise.all([
+  const [customer, subs, invoices, charges, methods, schedules] = await Promise.all([
     getCustomer(accountId, customerId),
     get<List<StripeSubscription>>(accountId, "subscriptions", { customer: customerId, status: "all", limit: 20, "expand[]": ["data.latest_invoice"] }),
     get<List<StripeInvoice>>(accountId, "invoices", { customer: customerId, limit: INVOICE_HISTORY }),
     get<List<StripeCharge>>(accountId, "charges", { customer: customerId, limit: 25 }),
     get<List<StripePaymentMethod>>(accountId, `customers/${encodeURIComponent(customerId)}/payment_methods`, { limit: 20 }).catch(() => null),
+    // Subscriptions set to start later. A key that can't read schedules just shows none.
+    get<List<StripeSchedule>>(accountId, "subscription_schedules", { customer: customerId, limit: 20, "expand[]": ["data.phases.items.price"] }).catch(() => null),
   ]);
+  const starting = (schedules?.data ?? []).flatMap((s) => {
+    const phase = s.status === "not_started" ? s.phases[0] : null;
+    const items = (phase?.items ?? []).flatMap((i) => (typeof i.price === "object" ? [{ price: i.price, quantity: i.quantity ?? 1 }] : []));
+    return phase && items.length ? [{ id: s.id, at: phase.start_date, currency: phase.currency ?? items[0].price.currency, items }] : [];
+  });
   // One lookup names the products of both the subscriptions and the invoice lines.
-  const productIds = [...subs.data.flatMap((s) => s.items.data.map((i) => i.price.product)), ...invoices.data.flatMap((i) => (i.lines?.data ?? []).map(lineProduct))];
+  const productIds = [...subs.data.flatMap((s) => s.items.data.map((i) => i.price.product)), ...starting.flatMap((s) => s.items.map((i) => i.price.product)), ...invoices.data.flatMap((i) => (i.lines?.data ?? []).map(lineProduct))];
   const names = await productNames(accountId, [...new Set(productIds.filter((id): id is string => !!id))]);
   return {
     account: accountId,
@@ -301,6 +321,22 @@ export async function billingFor(accountId: string, customerId: string) {
     invoices: invoices.data
       .filter((i) => i.status !== "draft")
       .map((i) => ({ ...i, overdue: i.status === "open" && !!i.due_date && i.due_date * 1000 < Date.now(), items: invoiceItems(i.lines?.data ?? [], names), moreItems: !!i.lines?.has_more })),
+    /** Subscriptions scheduled to start, with what they'll bill. */
+    scheduled: starting.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, name: names.get(i.price.product) ?? i.price.nickname ?? "Subscription" })) })),
+    /** What's waiting to be paid: invoices that were sent, and drafts Stripe sends by itself. Each line with the product it bills, for telling product lines apart. */
+    unpaid: invoices.data
+      .filter((i) => (i.status === "open" || (i.status === "draft" && i.auto_advance !== false)) && i.amount_remaining > 0)
+      .map((i) => ({
+        id: i.id,
+        // When it's due or Stripe next acts on it. A draft with neither date has only the day it was made, and is never overdue.
+        at: i.due_date ?? i.next_payment_attempt ?? i.automatically_finalizes_at ?? i.created,
+        dated: !!(i.due_date ?? i.next_payment_attempt ?? i.automatically_finalizes_at),
+        /** Only an invoice that was sent, with a due date, can be overdue. */
+        dueDate: i.status === "open" ? i.due_date : null,
+        remaining: i.amount_remaining,
+        currency: i.currency,
+        lines: (i.lines?.data ?? []).map((l) => ({ name: names.get(lineProduct(l) ?? "") ?? l.description ?? null, amount: l.amount ?? null })),
+      })),
     charges: charges.data,
     /** Null when the key can't read payment methods. */
     paymentMethods: methods ? methods.data.map((m) => ({ ...m, isDefault: m.id === customer.invoice_settings?.default_payment_method })) : null,

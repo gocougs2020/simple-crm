@@ -6,6 +6,7 @@ import { MAX_API_FILE_BYTES, MAX_UPLOAD_BODY_BYTES } from "@/lib/api/body";
 import { skillInput, skillPatch } from "@/lib/agent/skill-rules";
 import { idParam, op, pageQuery, queryBool, queryInt, recordQuery, type Operation } from "./spec";
 import { productFamilies } from "@/lib/product-rules";
+import { contractInput, contractPatch } from "@/lib/crm/schemas";
 import { MAX_CHAT_LENGTH } from "@/lib/chat/format";
 
 /**
@@ -382,6 +383,56 @@ export const operations = {
     tool: "log_client_metric",
   }),
   deleteClientMetric: op({ method: "DELETE", path: "/clients/{id}/metrics/{metricId}", tag: "Clients", summary: "Delete a performance number", permission: "records:write", params: ids("id", "metricId"), response: "Deleted", tool: null }),
+
+  listClientContracts: op({
+    method: "GET",
+    path: "/clients/{id}/contracts",
+    tag: "Clients",
+    summary: "A client's contracts",
+    description: "Each contract is for one product line and is a link (usually Dropbox) or an uploaded file, with its start and end dates, notes and whether it's marked active. An uploaded contract comes with its language as read from the file (file.keyFacts); get_file with includeText returns the text itself. A link's text isn't in the CRM. What Stripe bills today (the client's billing fields) is the truth about what they have and pay; contracts go out of date. Clients pause and come back without signing again, so an old or inactive contract next to running billing is normal. Billing that differs from the contract is worth mentioning, not a mistake to fix.",
+    permission: "records:read",
+    params: idParam,
+    query: z.object({ productLine: z.enum(productFamilies).optional().describe("Only this product line's."), active: queryBool.optional().describe("true for the ones marked active, false for inactive.") }),
+    response: "Contract",
+    list: true,
+    tool: "list_client_contracts",
+  }),
+  addClientContract: op({
+    method: "POST",
+    path: "/clients/{id}/contracts",
+    tag: "Clients",
+    summary: "Add a contract to a client",
+    description: "Give url (a link to the contract) or fileId (a file already on this client; upload it first with upload_file), not both.",
+    permission: "records:write",
+    params: idParam,
+    body: contractInput,
+    response: "Contract",
+    status: 201,
+    tool: "add_client_contract",
+  }),
+  updateClientContract: op({
+    method: "PATCH",
+    path: "/clients/{id}/contracts/{contractId}",
+    tag: "Clients",
+    summary: "Update a contract",
+    description: "Only the fields sent change. Sending url drops the uploaded file from the contract, and sending fileId drops the link; the file itself stays on the client.",
+    permission: "records:write",
+    params: ids("id", "contractId"),
+    body: contractPatch,
+    response: "Contract",
+    tool: "update_client_contract",
+  }),
+  deleteClientContract: op({
+    method: "DELETE",
+    path: "/clients/{id}/contracts/{contractId}",
+    tag: "Clients",
+    summary: "Remove a contract from a client",
+    description: "An uploaded contract's file stays on the client's files.",
+    permission: "records:write",
+    params: ids("id", "contractId"),
+    response: "Deleted",
+    tool: null,
+  }),
 
   // ─── Tasks ─────────────────────────────────────────────────────────────
   listTasks: op({

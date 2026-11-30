@@ -19,6 +19,6 @@ export async function BillingCard({ clientId, syncedAt, suggest }: { clientId: s
         </p>
       </SideCard>
     );
-  const { customers, failed, more } = await clientBilling(clientId, syncedAt);
+  const { customers, failed, more } = await clientBilling(clientId, syncedAt?.getTime() ?? null);
   return <BillingView clientId={clientId} customers={customers} failed={failed} more={more} accounts={stripeAccounts()} suggest={suggest} />;
 }

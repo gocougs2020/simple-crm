@@ -14,6 +14,7 @@ import {
   ChevronRightIcon,
   CheckIcon,
   CreditCardIcon,
+  DocumentTextIcon,
   EnvelopeOpenIcon,
   EllipsisHorizontalIcon,
   LinkIcon,
@@ -990,6 +991,8 @@ function EventItem({ event }: { event: { id: string; action: string; data: Recor
     subject?: string;
     type?: string;
     name?: string;
+    /** The product line a contract is for. */
+    productLine?: string;
     source?: string;
     email?: string;
     detail?: string | null;
@@ -1032,6 +1035,19 @@ function EventItem({ event }: { event: { id: string; action: string; data: Recor
     case "person_removed":
       text = <>took <strong className="font-medium text-secondary">{d.name ?? "a person"}</strong> off this client&apos;s people</>;
       icon = <TrashIcon className="size-3.5" />;
+      break;
+    case "contract_added":
+    case "contract_updated":
+    case "contract_activated":
+    case "contract_deactivated":
+    case "contract_removed":
+      text = (
+        <>
+          {{ contract_added: "added", contract_updated: "updated", contract_activated: "marked active", contract_deactivated: "marked inactive", contract_removed: "removed" }[event.action]} the{d.productLine ? ` ${d.productLine}` : ""} contract{" "}
+          <strong className="font-medium text-secondary">{d.name}</strong>
+        </>
+      );
+      icon = event.action === "contract_removed" ? <TrashIcon className="size-3.5" /> : <DocumentTextIcon className="size-3.5" />;
       break;
     case "service_added":
       text = <>added the service <strong className="font-medium text-secondary">{d.name}</strong></>;
