@@ -6,7 +6,6 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { Composer } from "@/components/activity/composer";
-import { FocusLine } from "@/components/activity/focus-line";
 import { RecordSummary } from "@/components/records/record-summary";
 import { Timeline } from "@/components/activity/timeline";
 import { BillingCard } from "@/components/clients/billing-card";
@@ -133,9 +132,9 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
         }
       >
         <RecordSummary entity="client" id={id} summary={client.summary} summaryAt={client.summaryAt} />
-        <FocusLine planned={tl.planned} lastContactAt={tl.lastContactAt} context={{ type: "client", id, category: c }} />
         <Composer links={{ clientId: id }} recipient={contacts.find((c) => c.personId === client.personId) ?? contacts[0] ?? null} contacts={contacts} />
         <Timeline
+          lastContactAt={tl.lastContactAt}
           planned={tl.planned}
           pinned={tl.pinned}
           past={tl.past} hasMore={tl.hasMore} counts={tl.counts}

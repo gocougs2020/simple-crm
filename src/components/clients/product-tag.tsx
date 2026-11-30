@@ -193,7 +193,7 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread 
               <li key={f} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[12.5px] first:pt-1 last:pb-0">
                 <span className={clsx(badge, lineTones[f])}>{f}</span>
                 {upcoming === null ? null : (
-                  <span className="min-w-0 flex-1">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} unread={unread} />}</span>
+                  <span className="flex min-w-0 flex-1 items-center">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} unread={unread} />}</span>
                 )}
                 {count ? (
                   <button type="button" onClick={() => setViewing(f)} className={contractLink} aria-label={`View ${f} contract${count > 1 ? `s (${count})` : ""}`}>

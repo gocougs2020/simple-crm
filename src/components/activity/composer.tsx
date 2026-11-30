@@ -473,12 +473,6 @@ function ActivityForm({ type, links, contacts, onDone }: { type: ActivityType; l
         onSubmit={submit}
         minHeight={isTask ? 44 : 72}
         dictation
-        actions={
-          <Button size="sm" variant="ghost" className="h-7" onClick={() => picker.current?.click()}>
-            <PaperClipIcon />
-            Attach
-          </Button>
-        }
         placeholder={
           {
             note: assistantWorks
@@ -504,6 +498,10 @@ function ActivityForm({ type, links, contacts, onDone }: { type: ActivityType; l
         }}
       />
       <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" className="h-7" onClick={() => picker.current?.click()}>
+          <PaperClipIcon />
+          Attach
+        </Button>
         {attached.map((f, i) => (
           <span key={`${f.name}-${i}`} className="inline-flex h-7 max-w-56 items-center gap-1 rounded-full border border-line bg-sunken pr-1 pl-2.5 text-[12px] text-secondary">
             <PaperClipIcon className="size-3.5 shrink-0 text-faint" aria-hidden />

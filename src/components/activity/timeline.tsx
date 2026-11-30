@@ -27,6 +27,9 @@ import {
   XCircleIcon,
 } from "@heroicons/react/20/solid";
 
+/** A current client nobody has talked to in this long is due a check-in. */
+const QUIET_DAYS = 30;
+
 /** The record being viewed. For clients, the category decides whether a missing next step is worth flagging. */
 type Context = { type: EntityType; id: string; category?: ClientCategory };
 import { MapPinIcon, UserPlusIcon } from "@heroicons/react/24/outline";
@@ -54,7 +57,7 @@ import { appConfig } from "@/app.config";
 import { deliveryLabels, deliveryTone } from "@/lib/email/delivery-status";
 import { activityLabels, agentRunStatusLabels, billingIntervalLabels, clientCategoryLabels, clientHealthLabels, interactionTypes, type ActivityType, type BillingInterval, type ClientCategory, type ClientHealth, type EntityType } from "@/lib/constants";
 import { billingStatusLabels, type BillingStatus } from "@/lib/stripe/rules";
-import { dayKey, dueTone, formatBytes, formatDateTime, formatDay, formatFull, formatTime, openWork, senderName, timeKey, zonedTime } from "@/lib/format";
+import { dayKey, dueTone, formatAgo, formatBytes, formatDateTime, formatDay, formatFull, formatTime, openWork, senderName, timeKey, zonedTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone/numbers";
 import { formatCallDuration, textStatusLabels } from "@/lib/phone/rules";
 import { activityIcons } from "./composer";
@@ -99,8 +102,11 @@ function groupRoutine(items: TimelineItem[]) {
 /**
  * A record's story. "Planned" (open tasks and scheduled calls and meetings,
  * soonest first) sits above the history, so the next step is always the first
- * thing you see. `context` is the record being viewed, so linked names to it
- * aren't repeated on every entry.
+ * thing you see; an overdue one is highlighted. Beside the "Planned" heading
+ * is when anyone last talked to them: a current client nobody has talked to
+ * in a month is flagged, and so is a prospect or current client with nothing
+ * planned. `context` is the record being viewed, so linked names to it aren't
+ * repeated on every entry.
  */
 export function Timeline({
   planned,
@@ -112,7 +118,13 @@ export function Timeline({
   emptyHint,
   fileLinks,
   files,
+  lastContactAt,
+  lastCampaignAt,
 }: {
+  /** The latest call, email, text or meeting with them. */
+  lastContactAt: string | null;
+  /** People only: when a campaign last went to them. Shown beside, never instead of, last contact. */
+  lastCampaignAt?: Date | null;
   planned: ActivityRow[];
   pinned: TimelineItem[];
   /** The first page of the past; the rest loads as it's scrolled (useTimelinePages). */
@@ -130,6 +142,10 @@ export function Timeline({
   const byActivity = new Map<string, RecordFile[]>();
   for (const f of files) if (f.activityId) byActivity.set(f.activityId, [...(byActivity.get(f.activityId) ?? []), f]);
   const [filter, setFilter] = useState<Filter>("all");
+  const tz = useApp().workspace.timezone;
+  const [now] = useState(() => Date.now());
+  const missing = !planned.length && context.type === "client" && context.category !== "past";
+  const quiet = context.type === "client" && context.category === "current" && (!lastContactAt || now - new Date(lastContactAt).getTime() > QUIET_DAYS * 86_400_000);
   const pages = useTimelinePages({ entity: context.type, id: context.id, first: past, hasMore, filter });
   const shown = groupRoutine(pages.items.filter((i) => matches(i, filter)));
   // Older entries load as the end of the list comes near.
@@ -149,20 +165,27 @@ export function Timeline({
   const canAttach = useApp().canEdit;
 
   return (
-    <div className="flex flex-col gap-6">
-      {planned.length ? (
-        <section aria-labelledby="planned-heading">
-          <h2 id="planned-heading" className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-primary">
+    <div className="flex flex-col gap-4">
+      <section aria-labelledby="planned-heading">
+        <div className={clsx("flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px]", planned.length && "mb-2")}>
+          <h2 id="planned-heading" className="flex items-center gap-2 font-semibold text-primary">
             Planned
-            <span className="font-medium text-muted tabular-nums">{planned.length}</span>
+            {planned.length ? <span className="font-medium text-muted tabular-nums">{planned.length}</span> : <span className={clsx("font-normal", missing ? "font-medium text-warning" : "text-muted")}>{missing ? "No next step planned" : "Nothing planned"}</span>}
           </h2>
+          <p className={quiet ? "font-medium text-warning" : "text-muted"} suppressHydrationWarning>
+            {lastContactAt ? `Last contact ${formatAgo(lastContactAt, tz)}` : "No contact logged yet"}
+            {quiet ? ". Time for a check-in." : ""}
+            {lastCampaignAt ? <span className="font-normal text-faint"> · Last campaign {formatAgo(lastCampaignAt, tz)}</span> : null}
+          </p>
+        </div>
+        {planned.length ? (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
             {planned.map((row) => (
-              <PlannedItem key={row.activity.id} row={row} context={context} attachments={byActivity.get(row.activity.id)} />
+              <PlannedItem key={row.activity.id} row={row} context={context} attachments={byActivity.get(row.activity.id)} flagOverdue />
             ))}
           </ul>
-        </section>
-      ) : null}
+        ) : null}
+      </section>
 
       {pinned.length ? (
         <section aria-label="Pinned">
@@ -341,7 +364,7 @@ function SelectBox({ selection, label, className }: { selection?: Selection; lab
   );
 }
 
-export function PlannedItem({ row, context, attachments, selection }: { row: ActivityRow; context: Context; attachments?: RecordFile[]; selection?: Selection }) {
+export function PlannedItem({ row, context, attachments, selection, flagOverdue }: { row: ActivityRow; context: Context; attachments?: RecordFile[]; selection?: Selection; /** On a record: an overdue one is highlighted. */ flagOverdue?: boolean }) {
   const { workspace, member } = useApp();
   const a = row.activity;
   const [pending, start] = useTransition();
@@ -364,7 +387,7 @@ export function PlannedItem({ row, context, attachments, selection }: { row: Act
     });
 
   return (
-    <li className={clsx("group flex items-start gap-3 px-3.5 py-2.5 transition-opacity", done && "opacity-60", selection?.selected && "bg-accent-soft")}>
+    <li className={clsx("group flex items-start gap-3 px-3.5 py-2.5 transition-opacity", done && "opacity-60", selection?.selected ? "bg-accent-soft" : flagOverdue && tone === "error" && !done && "bg-warning-surface")}>
       <SelectBox selection={selection} label={a.subject ?? activityLabels[a.type]} className="mt-0.5" />
       <button
         type="button"
