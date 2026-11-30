@@ -15,9 +15,10 @@ import { Segmented } from "./composer";
 /**
  * Every prospect and current client should have a next step. When one doesn't
  * (on their page, or right after their last task is checked off) this asks
- * for one, in place.
+ * for one, in place. A record with nothing planned offers the same form
+ * under its "Planned" heading, without the prompt (`bare`).
  */
-export function ScheduleNext({ clientId, compact, onDone }: { clientId: string; compact?: boolean; onDone?: () => void }) {
+export function ScheduleNext({ links, compact, bare, onDone }: { links: { clientId: string } | { personId: string } | { organizationId: string }; compact?: boolean; /** Just the form: the heading above it already says why. */ bare?: boolean; onDone?: () => void }) {
   const { workspace } = useApp();
   const tz = workspace.timezone;
   const [type, setType] = useState<Extract<ActivityType, "task" | "call" | "meeting">>("task");
@@ -26,15 +27,15 @@ export function ScheduleNext({ clientId, compact, onDone }: { clientId: string; 
   const [pending, start] = useTransition();
   const save = () =>
     start(async () => {
-      const r = await logActivity({ type, subject: subject || (type === "call" ? "Call" : type === "meeting" ? "Meeting" : "Follow up"), clientId, dueAt: zonedTime(dayFromToday(tz, days), "00:00", tz).toISOString(), dueHasTime: false, done: false });
+      const r = await logActivity({ type, subject: subject || (type === "call" ? "Call" : type === "meeting" ? "Meeting" : "Follow up"), ...links, dueAt: zonedTime(dayFromToday(tz, days), "00:00", tz).toISOString(), dueHasTime: false, done: false });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Next step scheduled");
       setSubject("");
       onDone?.();
     });
   return (
-    <div className={clsx(!compact && "rounded-xl border border-warning-border bg-warning-surface/50 px-3.5 py-3")}>
-      {!compact ? (
+    <div className={clsx(!compact && !bare && "rounded-xl border border-warning-border bg-warning-surface/50 px-3.5 py-3")}>
+      {bare ? null : !compact ? (
         <p className="flex items-center gap-1.5 text-[13px] font-medium text-warning">
           <ExclamationTriangleIcon className="size-4" aria-hidden />
           No next step planned for this client
@@ -42,7 +43,7 @@ export function ScheduleNext({ clientId, compact, onDone }: { clientId: string; 
       ) : (
         <p className="text-[13px] text-secondary">Every active client should have a next step. Schedule one now?</p>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className={clsx("flex flex-wrap items-center gap-2", !bare && "mt-2")}>
         <Segmented
           value={type}
           onChange={setType}

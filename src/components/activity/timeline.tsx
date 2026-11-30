@@ -41,6 +41,7 @@ import { AGENT_ASSIGNEE, OwnerSelect } from "@/components/records/owner-select";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button, Spinner } from "@/components/ui/button";
+import { ScheduleNext } from "./schedule-next";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input } from "@/components/ui/field";
@@ -163,15 +164,25 @@ export function Timeline({
   const { uploads, run } = useUploader(fileLinks);
   // Viewers can't add files.
   const canAttach = useApp().canEdit;
+  // With nothing planned, the next step can be scheduled right under the heading.
+  const [scheduling, setScheduling] = useState(false);
+  const nextFor = context.type === "client" ? { clientId: context.id } : context.type === "person" ? { personId: context.id } : { organizationId: context.id };
 
   return (
     <div className="flex flex-col gap-4">
       <section aria-labelledby="planned-heading">
-        <div className={clsx("flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px]", planned.length && "mb-2")}>
-          <h2 id="planned-heading" className="flex items-center gap-2 font-semibold text-primary">
+        <div className={clsx("flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px]", (planned.length || scheduling) && "mb-2")}>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 id="planned-heading" className="flex items-center gap-2 font-semibold text-primary">
             Planned
             {planned.length ? <span className="font-medium text-muted tabular-nums">{planned.length}</span> : <span className={clsx("font-normal", missing ? "font-medium text-warning" : "text-muted")}>{missing ? "No next step planned" : "Nothing planned"}</span>}
-          </h2>
+            </h2>
+            {!planned.length && canAttach && !scheduling ? (
+              <Button size="sm" variant="outline" className="h-7" onClick={() => setScheduling(true)}>
+                Schedule one
+              </Button>
+            ) : null}
+          </div>
           <p className={quiet ? "font-medium text-warning" : "text-muted"} suppressHydrationWarning>
             {lastContactAt ? `Last contact ${formatAgo(lastContactAt, tz)}` : "No contact logged yet"}
             {quiet ? ". Time for a check-in." : ""}
@@ -184,6 +195,10 @@ export function Timeline({
               <PlannedItem key={row.activity.id} row={row} context={context} attachments={byActivity.get(row.activity.id)} flagOverdue />
             ))}
           </ul>
+        ) : scheduling && canAttach ? (
+          <div className="rounded-xl border border-line bg-surface px-3.5 py-3">
+            <ScheduleNext links={nextFor} bare onDone={() => setScheduling(false)} />
+          </div>
         ) : null}
       </section>
 
