@@ -12,6 +12,9 @@ import { ProductLinesCard } from "./product-tag";
  */
 export async function ProductsCard({ clientId, lines, contracts, syncedAt }: { clientId: string; lines: ProductFamily[]; contracts: ClientContract[]; syncedAt: Date | null }) {
   // No lines, no rows: nothing to ask Stripe for.
-  const upcoming = !stripeConfigured() ? null : lines.length ? (await clientBilling(clientId, syncedAt?.getTime() ?? null)).upcoming : {};
-  return <ProductLinesCard clientId={clientId} lines={lines} contracts={contracts} upcoming={upcoming} />;
+  if (!stripeConfigured()) return <ProductLinesCard clientId={clientId} lines={lines} contracts={contracts} upcoming={null} />;
+  if (!lines.length) return <ProductLinesCard clientId={clientId} lines={lines} contracts={contracts} upcoming={{}} />;
+  const { upcoming, failed, more } = await clientBilling(clientId, syncedAt?.getTime() ?? null);
+  // A customer Stripe didn't answer for (or one past the limit) may hold a line's billing: don't claim there's none.
+  return <ProductLinesCard clientId={clientId} lines={lines} contracts={contracts} upcoming={upcoming} unread={failed + more > 0} />;
 }

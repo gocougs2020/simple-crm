@@ -267,5 +267,9 @@ export const contractInput = z.object({
 });
 export type ContractInput = z.input<typeof contractInput>;
 
-export const contractPatch = contractInput.omit({ productLine: true }).partial();
+/** For edits. `active` has no default here: a change that doesn't mention it leaves the contract active or inactive as it was. */
+export const contractPatch = contractInput
+  .omit({ productLine: true, active: true })
+  .partial()
+  .extend({ active: z.boolean().optional().describe("Whether the contract is in force.") });
 export type ContractPatch = z.input<typeof contractPatch>;

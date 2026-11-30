@@ -52,7 +52,8 @@ const hostOf = (url: string) => {
 export function ContractsDialog({ clientId, line, contracts, onClose }: { clientId: string; line: ProductFamily; contracts: ClientContract[]; onClose: () => void }) {
   const { canEdit, workspace, member } = useApp();
   const tz = workspace.timezone;
-  const [picked, setPicked] = useState<string | null>(null);
+  // The one shown is held by id from the start: marking it inactive reorders the list, and the dialog must stay on it.
+  const [picked, setPicked] = useState<string | null>(contracts[0]?.id ?? null);
   // Straight to the form when there's nothing to show yet.
   const [mode, setMode] = useState<"view" | "add" | "edit">(contracts.length || !canEdit ? "view" : "add");
   const [pending, start] = useTransition();

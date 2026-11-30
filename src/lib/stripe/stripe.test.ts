@@ -235,7 +235,7 @@ describe("The next charge or invoice per product line", () => {
   it("takes the earliest across customers: an unpaid invoice ahead of the renewal, a scheduled start when nothing runs yet", () => {
     const out = upcomingByLine(
       [
-        { ...none, subscriptions: [sub([item("TalentScout Pro", 20_000)])], unpaid: [{ at: 500, remaining: 21_500, currency: "usd", lines: [{ name: "TalentScout Pro", amount: 20_000 }] }] },
+        { ...none, subscriptions: [sub([item("TalentScout Pro", 20_000)])], unpaid: [{ at: 500, dated: true, dueDate: 500, remaining: 21_500, currency: "usd", lines: [{ name: "TalentScout Pro", amount: 20_000 }] }] },
         { ...none, scheduled: [{ at: 5_000, currency: "usd", items: [item("HiringCenter", 30_000), item("HiringCenter texts", 2, "metered")] }] },
       ],
       1_000,
@@ -250,9 +250,14 @@ describe("The next charge or invoice per product line", () => {
       { name: "VRA", amount: 70_000 },
       { name: "Setup fee", amount: 5_000 },
     ];
-    const out = upcomingByLine([{ ...none, unpaid: [{ at: 3_000, remaining: 125_000, currency: "usd", lines }, { at: 100, remaining: 0, currency: "usd", lines }] }], 1_000);
+    const out = upcomingByLine([{ ...none, unpaid: [{ at: 3_000, dated: true, dueDate: 3_000, remaining: 125_000, currency: "usd", lines }, { at: 100, dated: true, dueDate: 100, remaining: 0, currency: "usd", lines }] }], 1_000);
     assert.equal(out.CoRecruit?.amount, 50_000);
     assert.equal(out.VRA?.amount, 70_000);
     assert.equal(out.VRA?.overdue, false);
+  });
+
+  it("never calls a draft overdue, even one with only the day it was made", () => {
+    const out = upcomingByLine([{ ...none, unpaid: [{ at: 100, dated: false, dueDate: null, remaining: 9_000, currency: "usd", lines: [{ name: "VRA", amount: 9_000 }] }] }], 1_000);
+    assert.deepEqual(out.VRA, { at: 100, amount: 9_000, currency: "usd", kind: "invoice", partial: false, overdue: false, undated: true });
   });
 });

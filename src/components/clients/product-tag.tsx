@@ -92,11 +92,11 @@ export function ProductLineBadges({ lines, className }: { lines: readonly Produc
 }
 
 /** What a product line's row says Stripe bills next: "Dec 15 · $1,200", with what kind of charge it is. */
-function NextCharge({ charge }: { charge: UpcomingCharge | undefined }) {
-  if (!charge) return <span className="text-faint">Nothing scheduled</span>;
+function NextCharge({ charge, unread }: { charge: UpcomingCharge | undefined; unread?: boolean }) {
+  if (!charge) return <span className="text-faint">{unread ? "Couldn't check Stripe" : "Nothing scheduled"}</span>;
   const { overdue } = charge;
   const amount = charge.amount == null ? "usage based" : `${money(charge.amount, charge.currency)}${charge.partial ? " + usage" : ""}`;
-  const lead = charge.kind === "invoice" ? (overdue ? "Invoice overdue " : "Invoice due ") : charge.kind === "scheduled" ? "Starts " : "";
+  const lead = charge.kind === "invoice" ? (overdue ? "Invoice overdue " : charge.undated ? "Invoice from " : "Invoice due ") : charge.kind === "scheduled" ? "Starts " : "";
   const about =
     charge.kind === "invoice"
       ? "An invoice from Stripe that hasn't been paid yet."
@@ -127,7 +127,7 @@ function NextCharge({ charge }: { charge: UpcomingCharge | undefined }) {
  * `upcoming` is undefined while Stripe is being read, and null when Stripe
  * isn't connected (the rows then show no charge at all).
  */
-export function ProductLinesCard({ clientId, lines, contracts, upcoming }: { clientId: string; lines: ProductFamily[]; contracts: ClientContract[]; upcoming?: Partial<Record<ProductFamily, UpcomingCharge>> | null }) {
+export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread }: { clientId: string; lines: ProductFamily[]; contracts: ClientContract[]; upcoming?: Partial<Record<ProductFamily, UpcomingCharge>> | null; /** Some of the client's Stripe customers couldn't be read, so a line with no charge may still have one. */ unread?: boolean }) {
   const { canEdit } = useApp();
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(lines);
@@ -190,7 +190,7 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming }: { cli
               <li key={f} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[12.5px] first:pt-1 last:pb-0">
                 <span className={clsx(badge, lineTones[f])}>{f}</span>
                 {upcoming === null ? null : (
-                  <span className="min-w-0 flex-1">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} />}</span>
+                  <span className="min-w-0 flex-1">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} unread={unread} />}</span>
                 )}
                 <button type="button" onClick={() => setViewing(f)} className="ml-auto shrink-0 font-medium text-accent underline underline-offset-2 hover:decoration-2" aria-label={`View ${f} contract${count > 1 ? `s (${count})` : count ? "" : " (none yet)"}`}>
                   View contract

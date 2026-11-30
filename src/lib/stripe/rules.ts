@@ -157,6 +157,8 @@ export type UpcomingCharge = {
   partial: boolean;
   /** An invoice whose due date has passed. */
   overdue: boolean;
+  /** An invoice with no due date or planned charge: `at` is the day it was made. */
+  undated?: boolean;
 };
 
 type UpcomingItem = { name: string; quantity: number | null; price: { unit_amount: number | null; recurring: Recurring } };
@@ -167,7 +169,7 @@ export type UpcomingSource = {
   /** Subscriptions set to start later (schedules that haven't started). */
   scheduled: readonly { at: number; currency: string; items: UpcomingItem[] }[];
   /** Invoices sent and not paid, and drafts Stripe will send by itself. */
-  unpaid: readonly { at: number; remaining: number; currency: string; lines: { name: string | null; amount: number | null }[] }[];
+  unpaid: readonly { at: number; dated: boolean; dueDate: number | null; remaining: number; currency: string; lines: { name: string | null; amount: number | null }[] }[];
 };
 
 const fixedOf = (items: UpcomingItem[]) => items.filter((i) => i.price.unit_amount != null && i.price.recurring?.usage_type !== "metered");
@@ -221,7 +223,7 @@ export function upcomingByLine(customers: readonly UpcomingSource[], now = Date.
         const sum = sums.get(line);
         sums.set(line, sum === null || l.amount == null ? null : (sum ?? 0) + l.amount);
       }
-      for (const [line, sum] of sums) offer(line, { at: inv.at, amount: sums.size === 1 ? inv.remaining : sum, currency: inv.currency, kind: "invoice", partial: false, overdue: inv.at < now });
+      for (const [line, sum] of sums) offer(line, { at: inv.at, amount: sums.size === 1 ? inv.remaining : sum, currency: inv.currency, kind: "invoice", partial: false, overdue: inv.dueDate != null && inv.dueDate < now, ...(inv.dated ? {} : { undated: true }) });
     }
   }
   return out;

@@ -162,6 +162,8 @@ export type StripeInvoice = {
   due_date: number | null;
   /** When Stripe next tries to charge it, for one it collects by itself. */
   next_payment_attempt?: number | null;
+  /** When Stripe turns a draft into an invoice by itself. */
+  automatically_finalizes_at?: number | null;
   /** False on a draft someone has to send by hand. */
   auto_advance?: boolean | null;
   hosted_invoice_url: string | null;
@@ -326,7 +328,11 @@ export async function billingFor(accountId: string, customerId: string) {
       .filter((i) => (i.status === "open" || (i.status === "draft" && i.auto_advance !== false)) && i.amount_remaining > 0)
       .map((i) => ({
         id: i.id,
-        at: i.due_date ?? i.next_payment_attempt ?? i.created,
+        // When it's due or Stripe next acts on it. A draft with neither date has only the day it was made, and is never overdue.
+        at: i.due_date ?? i.next_payment_attempt ?? i.automatically_finalizes_at ?? i.created,
+        dated: !!(i.due_date ?? i.next_payment_attempt ?? i.automatically_finalizes_at),
+        /** Only an invoice that was sent, with a due date, can be overdue. */
+        dueDate: i.status === "open" ? i.due_date : null,
         remaining: i.amount_remaining,
         currency: i.currency,
         lines: (i.lines?.data ?? []).map((l) => ({ name: names.get(lineProduct(l) ?? "") ?? l.description ?? null, amount: l.amount ?? null })),
