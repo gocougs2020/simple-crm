@@ -11,6 +11,10 @@ import { SideCard } from "@/components/records/inline-field";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { productFamilies, type ProductFamily } from "@/lib/product-rules";
+import type { ClientContract } from "@/lib/crm/records";
+import type { UpcomingCharge } from "@/lib/stripe/rules";
+import { money, shortDay } from "./billing-shared";
+import { ContractsDialog } from "./contracts-dialog";
 
 /**
  * The info icon beside a Stripe product's name: what the team says it
@@ -87,16 +91,44 @@ export function ProductLineBadges({ lines, className }: { lines: readonly Produc
   );
 }
 
+/** What a product line's row says Stripe bills next: "Dec 15 · $1,200", with what kind of charge it is. */
+function NextCharge({ charge }: { charge: UpcomingCharge | undefined }) {
+  if (!charge) return <span className="text-faint">Nothing scheduled</span>;
+  const { overdue } = charge;
+  const amount = charge.amount == null ? "usage based" : `${money(charge.amount, charge.currency)}${charge.partial ? " + usage" : ""}`;
+  const lead = charge.kind === "invoice" ? (overdue ? "Invoice overdue " : "Invoice due ") : charge.kind === "scheduled" ? "Starts " : "";
+  const about =
+    charge.kind === "invoice"
+      ? "An invoice from Stripe that hasn't been paid yet."
+      : charge.kind === "scheduled"
+        ? "A subscription scheduled in Stripe that hasn't started yet."
+        : "The next charge of their subscription in Stripe. An estimate: tax, proration and credits aren't counted.";
+  return (
+    <Tooltip content={about}>
+      <span tabIndex={0} className={clsx("rounded-sm tabular-nums", overdue ? "text-error" : "text-secondary")} suppressHydrationWarning>
+        {lead}
+        {shortDay(charge.at)} · {amount}
+      </span>
+    </Tooltip>
+  );
+}
+
 /**
- * The Products card on a client: its product lines, and for editors a way to
- * change them. When what they're subscribed to in Stripe belongs to a line,
- * the daily sync sets them again, and the card says so.
+ * The Products card on a client: one row per product line, with what Stripe
+ * bills next for it (a subscription's next charge, one scheduled to start, or
+ * an unpaid invoice) and its contracts, a click away. Editors can change the
+ * lines. When what they're subscribed to in Stripe belongs to a line, the
+ * daily sync sets them again.
+ *
+ * `upcoming` is undefined while Stripe is being read, and null when Stripe
+ * isn't connected (the rows then show no charge at all).
  */
-export function ProductLinesCard({ clientId, lines }: { clientId: string; lines: ProductFamily[] }) {
+export function ProductLinesCard({ clientId, lines, contracts, upcoming }: { clientId: string; lines: ProductFamily[]; contracts: ClientContract[]; upcoming?: Partial<Record<ProductFamily, UpcomingCharge>> | null }) {
   const { canEdit } = useApp();
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(lines);
   const [pending, start] = useTransition();
+  const [viewing, setViewing] = useState<ProductFamily | null>(null);
   // Fresh server data (after a save, a sync or a teammate's edit) wins.
   const [prev, setPrev] = useState(lines);
   if (prev !== lines) {
@@ -147,10 +179,26 @@ export function ProductLinesCard({ clientId, lines }: { clientId: string; lines:
           })}
         </div>
       ) : shown.length ? (
-        <ProductLineBadges lines={shown} className="pt-1" />
+        <ul className="divide-y divide-line">
+          {shown.map((f) => {
+            const count = contracts.filter((c) => c.productLine === f).length;
+            return (
+              <li key={f} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[12.5px] first:pt-1 last:pb-0">
+                <span className={clsx(badge, lineTones[f])}>{f}</span>
+                {upcoming === null ? null : (
+                  <span className="min-w-0 flex-1">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} />}</span>
+                )}
+                <button type="button" onClick={() => setViewing(f)} className="ml-auto shrink-0 font-medium text-accent underline underline-offset-2 hover:decoration-2" aria-label={`View ${f} contract${count > 1 ? `s (${count})` : count ? "" : " (none yet)"}`}>
+                  View contract
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <p className="pt-1 text-[13px] text-faint">No products yet</p>
       )}
+      {viewing ? <ContractsDialog key={viewing} clientId={clientId} line={viewing} contracts={contracts.filter((c) => c.productLine === viewing)} onClose={() => setViewing(null)} /> : null}
     </SideCard>
   );
 }

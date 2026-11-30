@@ -1,6 +1,7 @@
 import "server-only";
+import { cache } from "react";
 import { cachedBillingFor, type Billing } from "@/lib/stripe";
-import { brandName, monthlyAmount, netMonthly, nextCharge } from "./rules";
+import { brandName, monthlyAmount, netMonthly, nextCharge, upcomingByLine } from "./rules";
 import { customersOfClient, syncClient } from "./sync";
 import type { CustomerBilling } from "./types";
 
@@ -81,13 +82,22 @@ function slim(b: Billing, c: { matchedEmail: string | null; byHand: boolean; col
  * Everything the billing card shows for one client: its matched customers,
  * each read live from Stripe. A client the daily sync hasn't reached (or
  * reached too long ago) is looked up first. A customer Stripe doesn't answer
- * for is counted in `failed`, not thrown.
+ * for is counted in `failed`, not thrown. `upcoming` is the next charge or
+ * invoice per product line, for the Products card.
+ *
+ * Once per request: the Products card and the billing card both ask, and
+ * share one answer. `syncedAt` is in milliseconds so the two calls compare equal.
  */
-export async function clientBilling(clientId: string, syncedAt: Date | null) {
+export const clientBilling = cache(async (clientId: string, syncedAt: number | null) => {
   // First view since Stripe was connected, or the daily sync hasn't reached this client: ask Stripe now.
-  if (!syncedAt || Date.now() - syncedAt.getTime() > STALE_MS) await syncClient(clientId).catch((err) => console.warn("[stripe] on open", (err as Error).message));
+  if (!syncedAt || Date.now() - syncedAt > STALE_MS) await syncClient(clientId).catch((err) => console.warn("[stripe] on open", (err as Error).message));
   const matched = await customersOfClient(clientId);
-  const results = await Promise.allSettled(matched.slice(0, MAX_CUSTOMERS).map(async (c) => slim(await cachedBillingFor(c.account, c.customerId), c)));
-  const customers = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  return { customers, failed: results.length - customers.length, more: Math.max(0, matched.length - MAX_CUSTOMERS) };
-}
+  const results = await Promise.allSettled(matched.slice(0, MAX_CUSTOMERS).map(async (c) => ({ billing: await cachedBillingFor(c.account, c.customerId), c })));
+  const read = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  return {
+    customers: read.map(({ billing, c }) => slim(billing, c)),
+    failed: results.length - read.length,
+    more: Math.max(0, matched.length - MAX_CUSTOMERS),
+    upcoming: upcomingByLine(read.map((r) => r.billing)),
+  };
+});

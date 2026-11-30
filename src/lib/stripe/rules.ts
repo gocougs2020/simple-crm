@@ -4,6 +4,8 @@
  * the sync and the billing card.
  */
 
+import { productFamily, type ProductFamily } from "@/lib/product-rules";
+
 type Recurring = { interval: "day" | "week" | "month" | "year"; interval_count: number; usage_type?: string | null } | null;
 
 /** How many of this billing period fit in a month. Every 4 weeks is 13 a year. */
@@ -111,6 +113,7 @@ export const brandName = (brand: string) => brands[brand] ?? (brand.replace(/_/g
 /** One line of a Stripe invoice, as much as `invoiceItems` reads. Older API versions put the product on `price`, newer ones on `pricing.price_details`. */
 export type InvoiceLine = {
   description?: string | null;
+  amount?: number | null;
   quantity?: number | null;
   price?: { product?: string | { id: string } | null } | null;
   pricing?: { price_details?: { product?: string | null } | null } | null;
@@ -138,6 +141,88 @@ export function invoiceItems(lines: readonly InvoiceLine[], names: ReadonlyMap<s
     const label = name ?? own;
     if (!label) continue;
     out.push(name && (l.quantity ?? 1) > 1 ? `${name} × ${l.quantity}` : label);
+  }
+  return out;
+}
+
+/** The next thing Stripe bills a client for one product line: a subscription's next charge, a subscription scheduled to start, or an invoice waiting to be paid. */
+export type UpcomingCharge = {
+  /** Unix seconds: when it's charged or due. In the past for an invoice that's overdue. */
+  at: number;
+  /** In cents; null when it's all usage based. */
+  amount: number | null;
+  currency: string;
+  kind: "subscription" | "scheduled" | "invoice";
+  /** Usage-based lines come on top of the amount. */
+  partial: boolean;
+  /** An invoice whose due date has passed. */
+  overdue: boolean;
+};
+
+type UpcomingItem = { name: string; quantity: number | null; price: { unit_amount: number | null; recurring: Recurring } };
+
+/** What Stripe has in store for one customer, as much as `upcomingByLine` reads. */
+export type UpcomingSource = {
+  subscriptions: readonly (Parameters<typeof nextCharge>[0] & { currency: string; items: UpcomingItem[] })[];
+  /** Subscriptions set to start later (schedules that haven't started). */
+  scheduled: readonly { at: number; currency: string; items: UpcomingItem[] }[];
+  /** Invoices sent and not paid, and drafts Stripe will send by itself. */
+  unpaid: readonly { at: number; remaining: number; currency: string; lines: { name: string | null; amount: number | null }[] }[];
+};
+
+const fixedOf = (items: UpcomingItem[]) => items.filter((i) => i.price.unit_amount != null && i.price.recurring?.usage_type !== "metered");
+const listPrice = (items: UpcomingItem[]) => items.reduce((sum, i) => sum + (i.price.unit_amount ?? 0) * (i.quantity ?? 1), 0);
+
+/**
+ * The next charge or invoice for each product line, across a client's Stripe
+ * customers: the earliest of each line's subscriptions' next charges,
+ * subscriptions scheduled to start, and invoices waiting to be paid. Products
+ * are put in lines by name (`productFamily`). A subscription's amount is its
+ * lines of that product line, at the discount its latest invoice had; an
+ * invoice for one line is what's left to pay on it, and one across several is
+ * that line's own lines. Estimates, like `nextCharge`.
+ */
+export function upcomingByLine(customers: readonly UpcomingSource[], now = Date.now() / 1000): Partial<Record<ProductFamily, UpcomingCharge>> {
+  const out: Partial<Record<ProductFamily, UpcomingCharge>> = {};
+  const offer = (line: ProductFamily, c: UpcomingCharge) => {
+    const best = out[line];
+    // The earliest wins; on the same day, the invoice that's already out.
+    if (!best || c.at < best.at || (c.at === best.at && c.kind === "invoice" && best.kind !== "invoice")) out[line] = c;
+  };
+  const byLine = (items: UpcomingItem[]) => {
+    const groups = new Map<ProductFamily, UpcomingItem[]>();
+    for (const i of items) {
+      const line = productFamily(i.name);
+      if (line) groups.set(line, [...(groups.get(line) ?? []), i]);
+    }
+    return groups;
+  };
+  for (const c of customers) {
+    for (const s of c.subscriptions) {
+      const next = nextCharge(s);
+      if (!next) continue;
+      for (const [line, items] of byLine(s.items)) {
+        const fixed = fixedOf(items);
+        offer(line, { at: next.at, amount: fixed.length ? Math.round(listPrice(fixed) * (1 - s.discountShare)) : null, currency: s.currency, kind: "subscription", partial: fixed.length < items.length, overdue: false });
+      }
+    }
+    for (const s of c.scheduled) {
+      for (const [line, items] of byLine(s.items)) {
+        const fixed = fixedOf(items);
+        offer(line, { at: s.at, amount: fixed.length ? listPrice(fixed) : null, currency: s.currency, kind: "scheduled", partial: fixed.length < items.length, overdue: false });
+      }
+    }
+    for (const inv of c.unpaid) {
+      if (inv.remaining <= 0) continue;
+      const sums = new Map<ProductFamily, number | null>();
+      for (const l of inv.lines) {
+        const line = l.name ? productFamily(l.name) : null;
+        if (!line) continue;
+        const sum = sums.get(line);
+        sums.set(line, sum === null || l.amount == null ? null : (sum ?? 0) + l.amount);
+      }
+      for (const [line, sum] of sums) offer(line, { at: inv.at, amount: sums.size === 1 ? inv.remaining : sum, currency: inv.currency, kind: "invoice", partial: false, overdue: inv.at < now });
+    }
   }
   return out;
 }

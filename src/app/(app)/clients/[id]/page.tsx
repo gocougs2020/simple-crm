@@ -12,6 +12,7 @@ import { BillingCard } from "@/components/clients/billing-card";
 import { CategoryActions, CategoryBadge, CategoryDate, HealthBadge } from "@/components/clients/client-controls";
 import { PerformanceCard } from "@/components/clients/client-panels";
 import { ProductLinesCard } from "@/components/clients/product-tag";
+import { ProductsCard } from "@/components/clients/products-card";
 import { ClientPeopleCard } from "@/components/clients/client-people";
 import { StageBar } from "@/components/clients/client-controls";
 import { DynamicMarker } from "@/components/dynamic-marker";
@@ -22,7 +23,7 @@ import { RecordBody, RecordHeader } from "@/components/records/record-header";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { recordTimeline } from "@/lib/crm/activities";
 import { getAppData } from "@/lib/crm/context";
-import { clientPeople, getClient, metricsOf, otherOrganizationsOfClient } from "@/lib/crm/records";
+import { clientPeople, contractsOf, getClient, metricsOf, otherOrganizationsOfClient } from "@/lib/crm/records";
 import { formatMoney, personName } from "@/lib/format";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
@@ -56,12 +57,13 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const c = client.category;
   // Their own private mail with this record is on the timeline, for them alone.
   const viewer = await requireUser();
-  const [tl, app, metrics, associated, alsoTied] = await Promise.all([
+  const [tl, app, metrics, associated, alsoTied, contracts] = await Promise.all([
     recordTimeline("client", id, viewer.id),
     getAppData(),
     metricsOf(id),
     clientPeople(client),
     otherOrganizationsOfClient(id),
+    contractsOf(id),
   ]);
   // Everyone a call, email, text or meeting from this page can be with: the contact, then decision makers, then everyone else.
   const contacts = associated.map(({ person: p, source }) => ({
@@ -123,7 +125,10 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
       <RecordBody
         side={
           <>
-            <ProductLinesCard clientId={id} lines={client.productLines} />
+            {/* Each product line with its next charge and contracts. The charges come from Stripe, so they stream in. */}
+            <Suspense fallback={<ProductLinesCard clientId={id} lines={client.productLines} contracts={contracts} />}>
+              <ProductsCard clientId={id} lines={client.productLines} contracts={contracts} syncedAt={client.stripeSyncedAt} />
+            </Suspense>
             <ClientDetails client={client} person={person} organization={organization} />
             <ClientPeopleCard
               clientId={id}
@@ -138,7 +143,8 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
             <Suspense fallback={<Skeleton className="h-28 rounded-xl" />}>
               <BillingCard clientId={id} syncedAt={client.stripeSyncedAt} suggest={person?.email ?? organization?.name ?? client.name} />
             </Suspense>
-            {c === "current" || metrics.length ? <PerformanceCard clientId={id} metrics={metrics} readOnly={c !== "current"} /> : null}
+            {/* Only once numbers exist (logged through the API or the agent): an empty card earns no space. */}
+            {metrics.length ? <PerformanceCard clientId={id} metrics={metrics} readOnly={c !== "current"} /> : null}
             <FilesCard files={tl.files} emailFiles={tl.emailFiles} links={{ clientId: id, personId: client.personId, organizationId: client.organizationId }} />
           </>
         }

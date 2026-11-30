@@ -207,7 +207,7 @@ export async function mergeClientsInto(t: MergeDatabase, o: { keep: ClientFields
   const keep = o.keep.id;
   const ids = o.donors.map((c) => c.id);
   const patch = planClientMerge(o.keep, o.donors);
-  for (const table of [schema.clientServices, schema.clientMetrics, schema.activities, schema.files, schema.outboundEmails, schema.inboxThreads, schema.syncedEmails, schema.phoneCalls, schema.textMessages, schema.textThreads]) {
+  for (const table of [schema.clientServices, schema.clientMetrics, schema.clientContracts, schema.activities, schema.files, schema.outboundEmails, schema.inboxThreads, schema.syncedEmails, schema.phoneCalls, schema.textMessages, schema.textThreads]) {
     await t.update(table).set({ clientId: keep }).where(inArray(table.clientId, ids));
   }
   await moveFileLinks(t, "client_id", ids, keep);

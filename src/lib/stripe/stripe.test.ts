@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseStripeAccounts } from "./accounts";
 import { changeSubscriptionForm, newSubscriptionForm, per, toCents } from "./changes";
-import { collected, discountShare, invoiceItems, monthlyAmount, netMonthly, nextCharge, perMonth, rollUpStatus } from "./rules";
+import { collected, discountShare, invoiceItems, monthlyAmount, netMonthly, nextCharge, perMonth, rollUpStatus, upcomingByLine } from "./rules";
 
 describe("Stripe accounts from the environment", () => {
   it("reads one account per STRIPE_SECRET_KEY variable, named by its suffix", () => {
@@ -202,5 +202,57 @@ describe("What an invoice was for", () => {
   it("falls back to a line's own description, without Stripe's quantity and price", () => {
     assert.deepEqual(invoiceItems([{ description: "Onboarding workshop" }, { description: "2 × Retired plan (at $5.00 / month)", price: { product: "prod_gone" } }, { description: "" }], names), ["Onboarding workshop", "Retired plan"]);
     assert.deepEqual(invoiceItems([], names), []);
+  });
+});
+
+describe("The next charge or invoice per product line", () => {
+  const item = (name: string, unit_amount: number | null, usage_type?: string) => ({ name, quantity: 1, price: { unit_amount, recurring: { interval: "month" as const, interval_count: 1, usage_type } } });
+  const sub = (items: ReturnType<typeof item>[], over: Partial<{ status: string; periodEnd: number; discountShare: number; cancel_at_period_end: boolean }> = {}) => ({
+    status: "active",
+    periodEnd: 2_000,
+    trial_end: null,
+    cancel_at: null,
+    cancel_at_period_end: false,
+    discountShare: 0,
+    currency: "usd",
+    items,
+    ...over,
+  });
+  const none = { subscriptions: [], scheduled: [], unpaid: [] };
+
+  it("splits one subscription between the lines its products belong to, at its discount", () => {
+    const out = upcomingByLine([{ ...none, subscriptions: [sub([item("ThirdPool Advanced", 100_000), item("CoRecruit", 50_000), item("Office rental", 9_900)], { discountShare: 0.1 })] }], 1_000);
+    assert.deepEqual(out, {
+      ThirdPool: { at: 2_000, amount: 90_000, currency: "usd", kind: "subscription", partial: false, overdue: false },
+      CoRecruit: { at: 2_000, amount: 45_000, currency: "usd", kind: "subscription", partial: false, overdue: false },
+    });
+  });
+
+  it("leaves out subscriptions that bill nothing more", () => {
+    assert.deepEqual(upcomingByLine([{ ...none, subscriptions: [sub([item("VRA", 100)], { status: "canceled" }), sub([item("VRA", 100)], { cancel_at_period_end: true })] }], 1_000), {});
+  });
+
+  it("takes the earliest across customers: an unpaid invoice ahead of the renewal, a scheduled start when nothing runs yet", () => {
+    const out = upcomingByLine(
+      [
+        { ...none, subscriptions: [sub([item("TalentScout Pro", 20_000)])], unpaid: [{ at: 500, remaining: 21_500, currency: "usd", lines: [{ name: "TalentScout Pro", amount: 20_000 }] }] },
+        { ...none, scheduled: [{ at: 5_000, currency: "usd", items: [item("HiringCenter", 30_000), item("HiringCenter texts", 2, "metered")] }] },
+      ],
+      1_000,
+    );
+    assert.deepEqual(out.TalentScout, { at: 500, amount: 21_500, currency: "usd", kind: "invoice", partial: false, overdue: true });
+    assert.deepEqual(out.HiringCenter, { at: 5_000, amount: 30_000, currency: "usd", kind: "scheduled", partial: true, overdue: false });
+  });
+
+  it("gives each line its own lines of an invoice that covers several, and skips paid ones", () => {
+    const lines = [
+      { name: "CoRecruit", amount: 50_000 },
+      { name: "VRA", amount: 70_000 },
+      { name: "Setup fee", amount: 5_000 },
+    ];
+    const out = upcomingByLine([{ ...none, unpaid: [{ at: 3_000, remaining: 125_000, currency: "usd", lines }, { at: 100, remaining: 0, currency: "usd", lines }] }], 1_000);
+    assert.equal(out.CoRecruit?.amount, 50_000);
+    assert.equal(out.VRA?.amount, 70_000);
+    assert.equal(out.VRA?.overdue, false);
   });
 });

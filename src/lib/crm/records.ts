@@ -452,6 +452,36 @@ export async function metricsOf(clientId: string) {
   return db.select().from(m).where(eq(m.clientId, clientId)).orderBy(asc(m.label), asc(m.period), asc(m.createdAt)).limit(1000);
 }
 
+/** A client's contracts, active ones first, then newest, each with its uploaded file when it has one that's still there. */
+export async function contractsOf(clientId: string) {
+  const db = await getDb();
+  const c = schema.clientContracts;
+  const f = schema.files;
+  const rows = await db
+    .select({ contract: c, fileName: f.name, fileSize: f.size, fileDeletedAt: f.deletedAt })
+    .from(c)
+    .leftJoin(f, eq(f.id, c.fileId))
+    .where(eq(c.clientId, clientId))
+    .orderBy(desc(c.active), desc(c.createdAt))
+    .limit(500);
+  return rows.map(({ contract: r, fileName, fileSize, fileDeletedAt }) => ({
+    id: r.id,
+    productLine: r.productLine,
+    name: r.name,
+    url: r.url,
+    file: r.fileId && fileName && !fileDeletedAt ? { id: r.fileId, name: fileName, size: fileSize ?? 0 } : null,
+    /** It was an uploaded file, and the file has since been deleted. */
+    fileMissing: !r.url && !(r.fileId && fileName && !fileDeletedAt),
+    active: r.active,
+    startsOn: r.startsOn,
+    endsOn: r.endsOn,
+    notes: r.notes,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt,
+  }));
+}
+export type ClientContract = Awaited<ReturnType<typeof contractsOf>>[number];
+
 /** Clients linked to a person directly (as the contact, or added to its people) or through their organization, for the person's page. */
 export async function clientsOfPerson(personId: string, organizationId: string | null) {
   const db = await getDb();

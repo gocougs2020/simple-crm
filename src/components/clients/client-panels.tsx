@@ -47,17 +47,6 @@ export function PerformanceCard({ clientId, metrics, readOnly }: { clientId: str
       return acc;
     }, {}),
   );
-  // Nothing logged yet: an offer to start, not a whole empty card.
-  if (!series.length && !readOnly)
-    return (
-      <>
-        <Button size="sm" variant="ghost" className="self-start text-muted" onClick={() => setLogging(null)}>
-          <PlusIcon />
-          Track a number, like leads or sales
-        </Button>
-        {logging !== false ? <LogMetric clientId={clientId} label={logging} labels={[]} onClose={() => setLogging(false)} /> : null}
-      </>
-    );
   return (
     <SideCard
       title="Performance"

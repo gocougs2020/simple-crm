@@ -805,6 +805,36 @@ export const clientServices = pgTable(
 );
 
 /**
+ * A client's contracts, each for one product line (TalentScout, CoRecruit…).
+ * A contract is a link (usually a Dropbox one) or a file uploaded to the
+ * CRM, never both. A line can have several over time; `active` says which
+ * are in force. Opened from the Products card on a client.
+ */
+export const clientContracts = pgTable(
+  "client_contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    productLine: text("product_line").$type<ProductFamily>().notNull(),
+    name: text("name").notNull(),
+    /** Where the contract lives, when it's a link. */
+    url: text("url"),
+    /** The uploaded contract, when it's a file. The file is also on the client's Files. */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+    notes: text("notes"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("client_contracts_client_idx").on(t.clientId, t.productLine)],
+);
+
+/**
  * Performance numbers for a client, logged over time ("Leads", "Ad spend",
  * "NPS"). Each entry is one value for one period, so the record can show the
  * latest and how it moved.

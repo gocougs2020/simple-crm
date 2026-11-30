@@ -330,6 +330,13 @@
       "when": 1795577545699,
       "tag": "0046_saved-filters",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796063378988,
+      "tag": "0047_client-contracts",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,7 @@ import { sessionActor } from "@/lib/crm/actor";
 import { recordEvent } from "@/lib/crm/events";
 import { id, type categoryInput, type clientInput, type metricInput } from "@/lib/crm/schemas";
 import * as svc from "@/lib/crm/service/clients";
+import * as contracts from "@/lib/crm/service/contracts";
 import { getCustomer, searchCustomers, stripeAccountLabel, stripeConfigured, stripeCustomerTag, StripeError } from "@/lib/stripe";
 import { customersOfClient, refreshClientBilling, rememberCustomer, syncClient } from "@/lib/stripe/sync";
 
@@ -67,6 +68,31 @@ export async function addClientPerson(clientId: string, personId: string): Promi
 export async function removeClientPerson(clientId: string, personId: string): Promise<Result> {
   return run(async () => {
     await svc.removeClientPerson(await actor(), clientId, personId);
+    refresh();
+  });
+}
+
+// ─── Contracts ───────────────────────────────────────────────────────────
+
+/** Adds a contract for one of a client's product lines: a link, or a file already uploaded to the client. */
+export async function addClientContract(clientId: string, input: contracts.ContractInput): Promise<Result<{ id: string }>> {
+  return run(async () => {
+    const row = await contracts.addClientContract(await actor(), clientId, input);
+    refresh();
+    return row;
+  });
+}
+
+export async function updateClientContract(contractId: string, patch: contracts.ContractPatch): Promise<Result> {
+  return run(async () => {
+    await contracts.updateClientContract(await actor(), contractId, patch);
+    refresh();
+  });
+}
+
+export async function deleteClientContract(contractId: string): Promise<Result> {
+  return run(async () => {
+    await contracts.deleteClientContract(await actor(), contractId);
     refresh();
   });
 }
