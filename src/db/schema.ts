@@ -1325,6 +1325,8 @@ export const outboundEmails = pgTable(
     provider: text("provider").$type<"resend" | "microsoft">().notNull().default("resend"),
     /** Sent through Microsoft: the Internet Message-ID, so the mailbox sync recognizes it in Sent Items. */
     messageId: text("message_id"),
+    /** Forwarded to someone other than the record's person: on the timeline, but not contact with them (`lastContactOn`). */
+    passedOn: boolean("passed_on").notNull().default(false),
     /** Null until Resend's first report. */
     deliveryStatus: text("delivery_status").$type<DeliveryStatus>(),
     deliveryStatusAt: timestamp("delivery_status_at", { withTimezone: true }),

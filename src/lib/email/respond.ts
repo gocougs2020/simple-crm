@@ -13,7 +13,7 @@ import { creditSender, InboxError, must, syncThread } from "@/lib/email/inbox";
 import { outlookSignature, workspaceSignature } from "@/lib/email/signature";
 import { microsoftConfigured } from "@/lib/microsoft/config";
 import { accountOf, GraphError, type ConnectedAccount } from "@/lib/microsoft/graph";
-import { dropPrivateReply, findMailboxMessage, ownPrivateEmail, respondFromMailbox, savePrivateReply, sendFromMailbox } from "@/lib/microsoft/mail";
+import { dropPrivateReply, findMailboxMessage, mailboxReplyTo, ownPrivateEmail, respondFromMailbox, savePrivateReply, sendFromMailbox } from "@/lib/microsoft/mail";
 import { htmlToText, sanitizeHtml } from "@/lib/safe-html";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { getWorkspace } from "@/lib/workspace";
@@ -179,18 +179,39 @@ async function inMailbox(account: ConnectedAccount, loaded: Loaded) {
   }
 }
 
+/**
+ * The Reply-To of mail that came in, read from where the message lives (the
+ * Resend inbox, or the viewer's own mailbox): the CRM's copy doesn't keep it.
+ * Nothing when it has none or the lookup fails, and the reply goes to the sender.
+ */
+async function replyToOf(channel: Channel, graphId: string | null): Promise<string[]> {
+  try {
+    if (channel.kind === "inbox") {
+      const { inboxId, threadId, emailId } = channel.inbox;
+      const res = await getResend()!.inboxes.threads.emails.get({ inboxId, threadId, emailId });
+      return res.data?.reply_to ?? [];
+    }
+    if (channel.kind === "mailbox" && graphId) return await mailboxReplyTo(channel.account, graphId);
+  } catch (err) {
+    console.error("[email] reply-to lookup", err);
+  }
+  return [];
+}
+
 /** What the dialog starts with: where it sends from, who it's addressed to, the subject, and what goes along. */
 export async function respondContext(user: User, target: RespondTarget, mode: RespondMode) {
   const loaded = await loadOriginal(target, user);
   const channel = await channelFor(loaded, user);
-  const native = channel.kind === "mailbox" ? !!(await inMailbox(channel.account, loaded)) : false;
+  const graphId = channel.kind === "mailbox" ? await inMailbox(channel.account, loaded) : null;
+  const native = !!graphId;
+  const original = { ...loaded.original, replyTo: mode !== "forward" && loaded.original.direction === "inbound" ? await replyToOf(channel, graphId) : [] };
   const from = channel.kind === "inbox" ? channel.inbox.address : channel.kind === "mailbox" ? channel.account.email : bareAddress(emailFrom);
   return {
     channel: channel.kind,
     from,
     /** From the CRM's address, replies come back to the teammate. */
     replyTo: channel.kind === "crm" ? user.email : null,
-    ...respondRecipients(loaded.original, mode, mine(channel, user)),
+    ...respondRecipients(original, mode, mine(channel, user)),
     subject: respondSubject(loaded.original.subject, mode),
     /** A forward takes the original's attachments along only when the mailbox or inbox it's in sends it. */
     carriesAttachments: mode === "forward" && (channel.kind === "inbox" || native),
@@ -316,12 +337,22 @@ async function logSent(
 ) {
   const db = await getDb();
   const { links } = loaded;
+  // Everyone it went to who's in the CRM. A reply is contact with the record; passing an email on is only when it went to the record's own person.
+  const everyone = [...sent.to, ...sent.cc];
+  const reached = (
+    await db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(isNull(people.archivedAt), inArray(sql`lower(${people.email})`, everyone)))
+  ).map((p) => p.id);
+  const contact = sent.mode !== "forward" || (!!links.personId && reached.includes(links.personId));
   let emailId: string;
+  if ("outboundId" in sent && !contact) await db.update(outboundEmails).set({ passedOn: true }).where(eq(outboundEmails.id, sent.outboundId));
   if ("outboundId" in sent) emailId = sent.outboundId;
   else {
     const [row] = await db
       .insert(outboundEmails)
-      .values({ personId: links.personId, clientId: links.clientId, userId: user.id, to: sent.to.join(", "), cc: sent.cc.join(", ") || null, subject: sent.subject, provider: sent.provider, messageId: sent.messageId })
+      .values({ personId: links.personId, clientId: links.clientId, userId: user.id, to: sent.to.join(", "), cc: sent.cc.join(", ") || null, subject: sent.subject, provider: sent.provider, messageId: sent.messageId, passedOn: !contact })
       .returning({ id: outboundEmails.id });
     emailId = row.id;
   }
@@ -331,15 +362,9 @@ async function logSent(
     .insert(activities)
     .values({ type: "email", direction: "outbound", subject: sent.subject, body: sent.body || null, occurredAt: now, userId: user.id, assigneeId: user.id, emailId, ...links })
     .returning({ id: activities.id });
-  // It's on the timeline of everyone it went to who's in the CRM. A reply counts as contact; passing an email on doesn't.
-  const everyone = [...sent.to, ...sent.cc];
-  const others = await db
-    .select({ id: people.id })
-    .from(people)
-    .where(and(isNull(people.archivedAt), inArray(sql`lower(${people.email})`, everyone)));
-  const otherIds = others.map((p) => p.id).filter((id) => id !== links.personId);
+  const otherIds = reached.filter((id) => id !== links.personId);
   if (otherIds.length) await setActivityPeople(activity.id, otherIds);
-  if (sent.mode !== "forward") {
+  if (contact) {
     await touch(links, now);
     await touchPeople(otherIds, now);
   }

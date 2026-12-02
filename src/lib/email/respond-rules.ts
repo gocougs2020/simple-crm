@@ -15,6 +15,8 @@ export type OriginalEmail = {
   /** Sanitized HTML. */
   html: string | null;
   sentAt: Date;
+  /** Where the sender asked for replies to go (the Reply-To header), when the mailbox or inbox it's in says. */
+  replyTo?: string[];
 };
 
 /** "Sam Lee <sam@acme.com>" → "sam@acme.com". */
@@ -31,12 +33,12 @@ export function respondSubject(subject: string | null | undefined, mode: Respond
 
 /**
  * Who a reply starts addressed to. Mail that came in goes back to its sender
- * (and, for reply all, everyone else on it). Mail we sent goes to the people
+ * or the Reply-To address it names (and, for reply all, everyone else on it). Mail we sent goes to the people
  * it went to, the way a mail client follows up on a sent message. `mine` are
  * the sender's own addresses (their mailbox, their sign-in address, the inbox
  * it sends from), which never go on a line. A forward starts with nobody.
  */
-export function respondRecipients(original: Pick<OriginalEmail, "direction" | "from" | "to" | "cc">, mode: RespondMode, mine: string[]): { to: string[]; cc: string[] } {
+export function respondRecipients(original: Pick<OriginalEmail, "direction" | "from" | "to" | "cc" | "replyTo">, mode: RespondMode, mine: string[]): { to: string[]; cc: string[] } {
   if (mode === "forward") return { to: [], cc: [] };
   const own = new Set(mine.map(bareAddress));
   const seen = new Set<string>();
@@ -52,7 +54,8 @@ export function respondRecipients(original: Pick<OriginalEmail, "direction" | "f
     const to = keep(original.to);
     return { to, cc: mode === "replyAll" ? keep(original.cc) : [] };
   }
-  const to = keep([original.from]);
+  // A Reply-To says where answers go (a list, a help desk, an assistant): it replaces the sender, as in any mail app.
+  const to = keep(original.replyTo?.length ? original.replyTo : [original.from]);
   return { to, cc: mode === "replyAll" ? keep([...original.to, ...original.cc]) : [] };
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "outbound_emails" ADD COLUMN "passed_on" boolean DEFAULT false NOT NULL;

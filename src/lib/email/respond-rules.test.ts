@@ -33,6 +33,12 @@ describe("respondRecipients", () => {
   it("replies to all without the sender's own addresses or anyone twice", () => {
     assert.deepEqual(respondRecipients(inbound, "replyAll", ["Me <ME@ours.com>"]), { to: ["sam@acme.com"], cc: ["pat@acme.com", "lee@other.com"] });
   });
+  it("answers the Reply-To address when the sender set one", () => {
+    const listed = { ...inbound, replyTo: ["Help <help@acme.com>"] };
+    assert.deepEqual(respondRecipients(listed, "reply", ["me@ours.com"]), { to: ["help@acme.com"], cc: [] });
+    assert.deepEqual(respondRecipients(listed, "replyAll", ["me@ours.com"]), { to: ["help@acme.com"], cc: ["pat@acme.com", "lee@other.com", "sam@acme.com"] });
+    assert.deepEqual(respondRecipients({ ...inbound, replyTo: [] }, "reply", ["me@ours.com"]), { to: ["sam@acme.com"], cc: [] });
+  });
   it("follows up on sent mail to the people it went to", () => {
     const sent = { ...inbound, direction: "outbound" as const, from: "me@ours.com", to: ["sam@acme.com"], cc: ["pat@acme.com"] };
     assert.deepEqual(respondRecipients(sent, "reply", ["me@ours.com"]), { to: ["sam@acme.com"], cc: [] });

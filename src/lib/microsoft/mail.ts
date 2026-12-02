@@ -104,6 +104,12 @@ export async function findMailboxMessage(account: ConnectedAccount, ref: { exter
   return found?.value?.[0]?.id ?? null;
 }
 
+/** Where a message in the mailbox asks for replies to go (its Reply-To), if anywhere. */
+export async function mailboxReplyTo(account: ConnectedAccount, graphId: string): Promise<string[]> {
+  const m = await graph<{ replyTo?: { emailAddress?: { address?: string } }[] }>(account, `/me/messages/${encodeURIComponent(graphId)}?$select=replyTo`);
+  return (m?.replyTo ?? []).map((r) => graphAddress(r).address).filter(Boolean);
+}
+
 /**
  * Replies to or forwards a message that's in the teammate's own mailbox, the
  * way Outlook does: Graph drafts the answer in the same conversation with the

@@ -22,6 +22,9 @@ export type NoteReply = { id: string; body: string; userId: string | null; apiKe
  */
 const notCampaignEmail = sql`not exists (select 1 from outbound_emails oe where oe.id = ${activities.emailId} and oe.campaign_id is not null) and not exists (select 1 from text_messages tm where tm.id = ${activities.textMessageId} and tm.campaign_id is not null)`;
 
+/** Leaves out an email forwarded to someone else: it's on the record's timeline, but nobody on the record was contacted. */
+const notPassedOn = sql`not exists (select 1 from outbound_emails oe where oe.id = ${activities.emailId} and oe.passed_on)`;
+
 /** How much of a body a list shows before "Show more" fetches the rest. */
 const PREVIEW_CHARS = 400;
 /** A body as plain text: tags dropped, the usual entities read, spaces collapsed. */
@@ -233,7 +236,7 @@ export async function lastContactOn(entity: EntityType, id: string) {
   const [contact] = await db
     .select({ at: sql<Date | null>`max(${activityAt})` })
     .from(activities)
-    .where(and(recordOn(entity, id), inArray(activities.type, interactionTypes), isPast, notCampaignEmail));
+    .where(and(recordOn(entity, id), inArray(activities.type, interactionTypes), isPast, notCampaignEmail, notPassedOn));
   return contact?.at ? new Date(contact.at).toISOString() : null;
 }
 
