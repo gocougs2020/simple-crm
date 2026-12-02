@@ -113,6 +113,7 @@ export async function respondFromMailbox(
 ): Promise<{ messageId: string | null; graphId: string }> {
   const action = mode === "forward" ? "createForward" : mode === "replyAll" ? "createReplyAll" : "createReply";
   const draft = await graph<{ id: string; internetMessageId?: string; body?: { contentType?: string; content?: string } }>(account, `/me/messages/${encodeURIComponent(graphId)}/${action}`, { method: "POST" });
+  let messageId = draft.internetMessageId ?? null;
   try {
     const quoted = draft.body?.content ?? "";
     const content =
@@ -125,12 +126,14 @@ export async function respondFromMailbox(
       method: "PATCH",
       json: { subject: m.subject, body: { contentType: "HTML", content }, toRecipients: recipients(m.to), ccRecipients: recipients(m.cc), bccRecipients: recipients(m.bcc) },
     });
+    // The sync knows the copy in Sent Items by this id, so it's read before the draft is gone.
+    messageId ??= (await graph<{ internetMessageId?: string }>(account, `/me/messages/${draft.id}?$select=internetMessageId`))?.internetMessageId ?? null;
     await graph(account, `/me/messages/${draft.id}/send`, { method: "POST" });
   } catch (err) {
     await graph(account, `/me/messages/${draft.id}`, { method: "DELETE" }).catch(() => {});
     throw err;
   }
-  return { messageId: draft.internetMessageId ?? null, graphId: draft.id };
+  return { messageId, graphId: draft.id };
 }
 
 /**

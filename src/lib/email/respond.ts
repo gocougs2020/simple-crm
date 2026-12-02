@@ -218,7 +218,7 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
 
   const loaded = await loadOriginal(input.target, user);
   const channel = await channelFor(loaded, user);
-  const subject = input.subject.trim() || respondSubject(loaded.original.subject, mode);
+  const subject = input.subject.replace(/[\r\n]+/g, " ").trim() || respondSubject(loaded.original.subject, mode);
 
   if (channel.kind === "inbox") {
     const { inboxId, threadId, emailId } = channel.inbox;
@@ -244,7 +244,8 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
 
   const [brand, ws] = await Promise.all([emailBrand(), getWorkspace()]);
   const signature = workspaceSignature(brand.signature, user);
-  const quoted = quotedOriginal(loaded.original, mode, await viewerTimeZone(ws.timezone));
+  // Stored bodies are sanitized when they're saved; once more before one goes out in an email.
+  const quoted = quotedOriginal({ ...loaded.original, html: sanitizeHtml(loaded.original.html) }, mode, await viewerTimeZone(ws.timezone));
 
   if (channel.kind === "mailbox") {
     const { account } = channel;
@@ -273,7 +274,8 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
     .insert(outboundEmails)
     .values({ personId: loaded.links.personId, clientId: loaded.links.clientId, userId: user.id, to: to.join(", "), cc: cc.join(", ") || null, replyTo: user.email, subject, provider: "resend" })
     .returning({ id: outboundEmails.id });
-  const threadId = loaded.mailbox.internetMessageId;
+  // A Message-ID comes from the other side's mail: only one shaped like an id goes into a header.
+  const threadId = /^<[^\s<>]+>$/.test(loaded.mailbox.internetMessageId ?? "") ? loaded.mailbox.internetMessageId : null;
   let resendId: string | null;
   try {
     resendId = (
