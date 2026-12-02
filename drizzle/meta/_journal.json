@@ -337,6 +337,13 @@
       "when": 1796063378988,
       "tag": "0047_client-contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796223677817,
+      "tag": "0048_outbound-email-passed-on",
+      "breakpoints": true
     }
   ]
 }

@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
 import { formatAgo, formatDateTime } from "@/lib/format";
 import { EmailTabs } from "./email-tabs";
+import { RespondActions } from "./respond-dialog";
 
 export type OutlookRow = {
   id: string;
@@ -260,7 +261,7 @@ export function OutlookList({
           {open ? (
             <ReadingPane key={open.id} row={open} onBack={() => setOpenId(null)} onDelete={() => setRemoving(open)} />
           ) : (
-            <EmptyState variant="minimal" icon={EnvelopeIcon} title="Pick an email" description="Share it with the team, keep it private to you, or delete it. It stays in your Outlook either way." className="h-full" />
+            <EmptyState variant="minimal" icon={EnvelopeIcon} title="Pick an email" description="Reply to it or forward it from your Outlook, share it with the team, keep it private to you, or delete it." className="h-full" />
           )}
         </div>
       </div>
@@ -320,6 +321,7 @@ function ReadingPane({ row: r, onBack, onDelete }: { row: OutlookRow; onBack: ()
           </div>
           {canEdit ? (
             <div className="flex shrink-0 flex-wrap gap-1 max-sm:w-full max-sm:pl-8">
+              <RespondActions variant="buttons" target={r.activityId ? { kind: "activity", id: r.activityId } : { kind: "synced", id: r.id }} />
               <Button size="sm" variant="outline" disabled={pending} loading={pending} onClick={toggle}>
                 {r.visibility === "private" ? <UserGroupIcon /> : <LockClosedIcon />}
                 {r.visibility === "private" ? "Share with team" : "Make private"}
