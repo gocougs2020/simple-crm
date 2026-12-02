@@ -13,7 +13,7 @@ import { creditSender, InboxError, must, syncThread } from "@/lib/email/inbox";
 import { outlookSignature, workspaceSignature } from "@/lib/email/signature";
 import { microsoftConfigured } from "@/lib/microsoft/config";
 import { accountOf, GraphError, type ConnectedAccount } from "@/lib/microsoft/graph";
-import { findMailboxMessage, ownPrivateEmail, respondFromMailbox, savePrivateReply, sendFromMailbox } from "@/lib/microsoft/mail";
+import { dropPrivateReply, findMailboxMessage, ownPrivateEmail, respondFromMailbox, savePrivateReply, sendFromMailbox } from "@/lib/microsoft/mail";
 import { htmlToText, sanitizeHtml } from "@/lib/safe-html";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { getWorkspace } from "@/lib/workspace";
@@ -250,21 +250,28 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
   if (channel.kind === "mailbox") {
     const { account } = channel;
     const top = plainEmailFragment(message, outlookSignature(user, signature));
+    // A private answer is on record as private before it's sent, so the sync can never put its Sent Items copy on the record first.
+    let privateRow: string | null = null;
+    const keepPrivate = loaded.private
+      ? async (draft: { graphId: string; messageId: string | null }) => {
+          privateRow = await savePrivateReply(account, draft, { to: [...to, ...cc], subject, body: message || null, conversationId: loaded.mailbox.conversationId, ...loaded.links });
+        }
+      : undefined;
     let sent: { messageId: string | null; graphId: string };
     try {
       const graphId = await inMailbox(account, loaded);
       sent = graphId
-        ? await respondFromMailbox(account, graphId, mode, { to, cc, subject, html: top })
-        : await sendFromMailbox(account, { to, cc, subject, html: `<html><head><meta charset="utf-8"></head><body>${top}${plainEmailFragment(quoted)}</body></html>`, attachments: [] });
+        ? await respondFromMailbox(account, graphId, mode, { to, cc, subject, html: top }, keepPrivate)
+        : await sendFromMailbox(account, { to, cc, subject, html: `<html><head><meta charset="utf-8"></head><body>${top}${plainEmailFragment(quoted)}</body></html>`, attachments: [] }, keepPrivate);
     } catch (err) {
-      if (err instanceof GraphError) throw new ActionError(err.message);
+      if (err instanceof GraphError) {
+        // Microsoft said no, so nothing went out. Any other failure leaves the row: better a private entry for an email that may not have gone than a sent one with no marker.
+        if (privateRow) await dropPrivateReply(privateRow);
+        throw new ActionError(err.message);
+      }
       throw err;
     }
-    if (loaded.private) {
-      await savePrivateReply(account, sent, { to: [...to, ...cc], subject, body: message || null, conversationId: loaded.mailbox.conversationId, ...loaded.links });
-    } else {
-      await logSent(user, loaded, { mode, to, cc, subject, body: message, provider: "microsoft", messageId: sent.messageId });
-    }
+    if (!loaded.private) await logSent(user, loaded, { mode, to, cc, subject, body: message, provider: "microsoft", messageId: sent.messageId });
     return { channel: "mailbox" };
   }
 
