@@ -12,6 +12,11 @@ export const outlookFont = "Aptos,Calibri,Arial,Helvetica,sans-serif";
  * one, or the teammate's own as HTML (already `sanitizeSignatureHtml`ed).
  */
 export function plainEmailHtml(html: string, signature?: string | { html: string } | null) {
+  return `<html><head><meta charset="utf-8"></head><body>${plainEmailFragment(html, signature)}</body></html>`;
+}
+
+/** The same message and signature without the document around them, to go above the original in a reply or forward Outlook drafted. */
+export function plainEmailFragment(html: string, signature?: string | { html: string } | null) {
   const styles: Record<string, string> = {
     p: "margin:0 0 1em",
     ul: "margin:0 0 1em",
@@ -22,7 +27,7 @@ export function plainEmailHtml(html: string, signature?: string | { html: string
     .replace(/<(p|ul|ol|blockquote)(\s[^>]*)?>/gi, (m, tag: string, attrs = "") => `<${tag}${attrs} style="${styles[tag.toLowerCase()]}">`)
     // An empty line the teammate typed stays an empty line.
     .replace(/(<p[^>]*>)\s*<\/p>/gi, "$1&nbsp;</p>");
-  return `<html><head><meta charset="utf-8"></head><body><div style="font-family:${outlookFont};font-size:12pt;color:#000000">${body}${signatureBlock(signature)}</div></body></html>`;
+  return `<div style="font-family:${outlookFont};font-size:12pt;color:#000000">${body}${signatureBlock(signature)}</div>`;
 }
 
 /** The signature under the message. A rich one keeps its lines tight, like a signature made in Outlook. */

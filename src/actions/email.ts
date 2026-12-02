@@ -12,6 +12,7 @@ import { touch } from "@/lib/crm/events";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/crm/schemas";
 import { setActivityPeople } from "@/lib/crm/service/activities";
 import { planRecipients } from "@/lib/email/recipients";
+import { respondContext, sendResponse, type RespondContext } from "@/lib/email/respond";
 import { fromAs, getResend, sendEmail } from "@/lib/email";
 import { loadAttachments, resolveAttachments } from "@/lib/email/attachments";
 import { assertInboxInScope, InboxError } from "@/lib/email/inbox";
@@ -203,6 +204,44 @@ export async function sendRecordEmail(input: z.input<typeof sendInput>): Promise
     }
     refresh();
     return { activityId: activity.id };
+  });
+}
+
+// ─── Reply and forward ───────────────────────────────────────────────────
+
+const respondTarget = z.object({ kind: z.enum(["activity", "synced", "inbox"]), id: z.uuid() });
+const respondMode = z.enum(["reply", "replyAll", "forward"]);
+
+/** What the reply or forward dialog opens with: where it sends from, who it starts addressed to, and the subject. */
+export async function emailResponseContext(target: z.input<typeof respondTarget>, mode: z.input<typeof respondMode>): Promise<Result<RespondContext>> {
+  return run(async () => {
+    const user = await actionEditor();
+    return respondContext(user, respondTarget.parse(target), respondMode.parse(mode));
+  });
+}
+
+const respondInput = z.object({
+  target: respondTarget,
+  mode: respondMode,
+  to: z.array(z.email("One of the To addresses isn't valid.")).min(1, "Add who it's to, then send.").max(MAX_EMAIL_RECIPIENTS),
+  cc: z.array(z.email("One of the CC addresses isn't valid.")).max(MAX_EMAIL_RECIPIENTS).default([]),
+  subject: z.string().trim().max(200),
+  /** A forward can go without a message of its own. */
+  body: z.string().max(200_000),
+});
+
+/**
+ * Replies to or forwards an email shown anywhere in the CRM (the shared
+ * inbox, My Outlook, a record's timeline), as the signed-in teammate. It goes
+ * out the way the original came in and is logged on the same records
+ * (src/lib/email/respond.ts).
+ */
+export async function sendEmailResponse(input: z.input<typeof respondInput>): Promise<Result<{ channel: "inbox" | "mailbox" | "crm" }>> {
+  return run(async () => {
+    const user = await actionEditor();
+    const sent = await sendResponse(user, respondInput.parse(input));
+    refresh();
+    return sent;
   });
 }
 

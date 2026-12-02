@@ -35,6 +35,7 @@ type Context = { type: EntityType; id: string; category?: ClientCategory };
 import { MapPinIcon, UserPlusIcon } from "@heroicons/react/24/outline";
 import { deleteActivity, deleteReply, loadActivityBody, replyToNote, setCompleted, setPinned, updateActivity } from "@/actions/activities";
 import { deletePrivateEmail, setSyncedEmailVisibility } from "@/actions/accounts";
+import { RespondActions } from "@/components/email/respond-dialog";
 import { deleteFile } from "@/actions/files";
 import { useApp } from "@/components/app-context";
 import { AGENT_ASSIGNEE, OwnerSelect } from "@/components/records/owner-select";
@@ -597,6 +598,7 @@ export function ActivityItem({ row, context, attachments, selection }: { row: Ac
         <Attachments files={withEmailAttachments(attachments, row)} />
         {a.type === "note" ? <Replies noteId={a.id} replies={row.replies ?? []} /> : null}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] empty:hidden">
+          {a.type === "email" ? <RespondActions target={{ kind: "activity", id: a.id }} /> : null}
           {a.inboxThreadId ? (
             <Link href={`/email?t=${a.inboxThreadId}`} className="inline-flex items-center gap-1 font-medium text-secondary hover:text-primary">
               <EnvelopeOpenIcon className="size-3.5" aria-hidden />
@@ -1400,6 +1402,9 @@ function PrivateMailItem({ mail, at }: { mail: Extract<TimelineItem, { kind: "pr
           </p>
         ) : null}
         {mail.body ? <CollapsibleBody html={mail.body} /> : null}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] empty:hidden">
+          <RespondActions target={{ kind: "synced", id: mail.id }} />
+        </div>
       </article>
     </li>
   );

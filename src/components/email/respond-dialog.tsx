@@ -1,0 +1,158 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from "@heroicons/react/20/solid";
+import { emailResponseContext, sendEmailResponse } from "@/actions/email";
+import { useApp } from "@/components/app-context";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Field, Input } from "@/components/ui/field";
+import { preloadRichText, RichText } from "@/components/ui/rich-text";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
+import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
+import type { RespondContext, RespondTarget } from "@/lib/email/respond";
+import { splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
+
+/** The email being answered and how: what opens the dialog. */
+export type Responding = { target: RespondTarget; mode: RespondMode };
+
+const titles: Record<RespondMode, string> = { reply: "Reply", replyAll: "Reply all", forward: "Forward" };
+
+/**
+ * Reply to or forward one email, from wherever it's shown: the shared inbox,
+ * My Outlook or a record's timeline. The server says where it sends from (the
+ * inbox it's in, the teammate's Outlook, or the CRM's address) and who it
+ * starts addressed to; the teammate can change the lines before sending.
+ */
+export function RespondDialog({ responding, onClose }: { responding: Responding; onClose: () => void }) {
+  const { target, mode } = responding;
+  const [context, setContext] = useState<RespondContext | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [to, setTo] = useState("");
+  const [cc, setCc] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [pending, start] = useTransition();
+
+  useEffect(() => {
+    let stale = false;
+    emailResponseContext(target, mode).then(
+      (r) => {
+        if (stale) return;
+        if (!r.ok) return setError(r.error);
+        setContext(r.data);
+        setTo(r.data.to.join(", "));
+        setCc(r.data.cc.join(", "));
+        setSubject(r.data.subject);
+      },
+      () => !stale && setError("The email couldn't be loaded. Close this and try again."),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [target, mode]);
+
+  const count = splitAddresses(to).length + splitAddresses(cc).length;
+  const send = () => {
+    if (!context) return;
+    if (!splitAddresses(to).length) return void toast.error("Add who it's to, then send.");
+    if (count > MAX_EMAIL_RECIPIENTS) return void toast.error(`An email can go to ${MAX_EMAIL_RECIPIENTS} addresses at most, counting To and Cc. Take ${count - MAX_EMAIL_RECIPIENTS} off and send again.`);
+    start(async () => {
+      const r = await sendEmailResponse({ target, mode, to: splitAddresses(to), cc: splitAddresses(cc), subject, body });
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(mode === "forward" ? "Email forwarded" : "Reply sent");
+      onClose();
+    });
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && !pending && onClose()}
+      title={titles[mode]}
+      description={context ? sendsFrom(context, mode) : undefined}
+      size="lg"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={pending} disabled={!context} onClick={send}>
+            {mode === "forward" ? <ArrowUturnRightIcon /> : <ArrowUturnLeftIcon />}
+            {mode === "forward" ? "Forward" : "Send reply"}
+          </Button>
+        </>
+      }
+    >
+      {error ? (
+        <p role="alert" className="rounded-lg bg-warning-surface px-3 py-2 text-[13px] text-warning">
+          {error}
+        </p>
+      ) : !context ? (
+        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading the email">
+          <Skeleton className="h-9" />
+          <Skeleton className="h-9" />
+          <Skeleton className="h-40" />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Field label="To">{(p) => <Input {...p} type="text" inputMode="email" autoComplete="off" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com, …" />}</Field>
+          <Field label="Cc" optional>
+            {(p) => <Input {...p} type="text" inputMode="email" autoComplete="off" spellCheck={false} value={cc} onChange={(e) => setCc(e.target.value)} placeholder="name@company.com, …" />}
+          </Field>
+          <Field label="Subject">{(p) => <Input {...p} value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />}</Field>
+          <RichText value={body} onChange={setBody} onSubmit={send} minHeight={160} placeholder={mode === "forward" ? "Add a message (optional)" : "Write your reply"} />
+          <p className="text-fine">{goesAlong(context, mode)}</p>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function sendsFrom(c: RespondContext, mode: RespondMode) {
+  const where = c.channel === "inbox" ? `Sends from ${c.from}, the inbox it's in.` : c.channel === "mailbox" ? `Sends from your Outlook, ${c.from}.` : `Sends from ${c.from}. Replies come to ${c.replyTo}.`;
+  if (c.private) return `${where} The email is private, so what you send stays private to you too.`;
+  return `${where} ${mode === "forward" ? "It's saved to the linked timelines." : "Your reply is saved to the linked timelines."}`;
+}
+
+function goesAlong(c: RespondContext, mode: RespondMode) {
+  if (mode === "forward") return c.carriesAttachments ? "The original email and its attachments are included below your message." : "The original email is included below your message. Its attachments aren't: attach them to a new email if they're needed.";
+  return c.channel === "inbox" ? "Your reply joins the conversation in the inbox." : "The original email is quoted below your reply.";
+}
+
+const actions: { mode: RespondMode; label: string; icon: typeof ArrowUturnLeftIcon }[] = [
+  { mode: "reply", label: "Reply", icon: ArrowUturnLeftIcon },
+  { mode: "replyAll", label: "Reply all", icon: ArrowUturnLeftIcon },
+  { mode: "forward", label: "Forward", icon: ArrowUturnRightIcon },
+];
+
+/**
+ * Reply, Reply all and Forward for one email, with the dialog they open:
+ * quiet links under an email in a list or timeline, or buttons in a reading
+ * pane's header. Shown only to teammates who can change records.
+ */
+export function RespondActions({ target, variant = "links" }: { target: RespondTarget; variant?: "links" | "buttons" }) {
+  const { canEdit } = useApp();
+  const [responding, setResponding] = useState<Responding | null>(null);
+  if (!canEdit) return null;
+  const warm = () => void preloadRichText().catch(() => {});
+  return (
+    <>
+      {actions.map((a) =>
+        variant === "buttons" ? (
+          <Button key={a.mode} size="sm" variant="outline" onClick={() => setResponding({ target, mode: a.mode })} onPointerEnter={warm} onFocus={warm}>
+            <a.icon />
+            {a.label}
+          </Button>
+        ) : (
+          <button key={a.mode} type="button" onClick={() => setResponding({ target, mode: a.mode })} onPointerEnter={warm} onFocus={warm} className="inline-flex items-center gap-1 rounded-sm font-medium text-secondary hover:text-primary">
+            <a.icon className="size-3.5" aria-hidden />
+            {a.label}
+          </button>
+        ),
+      )}
+      {responding ? <RespondDialog responding={responding} onClose={() => setResponding(null)} /> : null}
+    </>
+  );
+}

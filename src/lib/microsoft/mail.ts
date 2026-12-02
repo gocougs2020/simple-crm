@@ -78,6 +78,100 @@ export async function sendFromMailbox(
   return { messageId: draft.internetMessageId ?? null, graphId: draft.id };
 }
 
+/**
+ * Finds a message in the teammate's own mailbox: by the id the sync stored
+ * (which changes when they move it to another folder), else by its Internet
+ * Message-ID. Null when their mailbox has no copy, as with mail synced from a
+ * teammate's mailbox they weren't on.
+ */
+export async function findMailboxMessage(account: ConnectedAccount, ref: { externalId?: string | null; internetMessageId?: string | null }): Promise<string | null> {
+  if (ref.externalId) {
+    try {
+      const m = await graph<{ id: string }>(account, `/me/messages/${encodeURIComponent(ref.externalId)}?$select=id`);
+      if (m?.id) return m.id;
+    } catch (err) {
+      if (!(err instanceof GraphError) || err instanceof ReconnectError || (err.status !== 404 && err.status !== 400)) throw err;
+    }
+  }
+  if (!ref.internetMessageId) return null;
+  const filter = encodeURIComponent(`internetMessageId eq '${ref.internetMessageId.replace(/'/g, "''")}'`);
+  const found = await graph<{ value?: { id: string }[] }>(account, `/me/messages?$filter=${filter}&$select=id&$top=1`);
+  return found?.value?.[0]?.id ?? null;
+}
+
+/**
+ * Replies to or forwards a message that's in the teammate's own mailbox, the
+ * way Outlook does: Graph drafts the answer in the same conversation with the
+ * original quoted under it (and, for a forward, its attachments), the
+ * teammate's words go on top, and it's sent and saved in their Sent Items.
+ */
+export async function respondFromMailbox(
+  account: ConnectedAccount,
+  graphId: string,
+  mode: "reply" | "replyAll" | "forward",
+  m: { to: string[]; cc: string[]; bcc?: string[]; subject: string; html: string },
+): Promise<{ messageId: string | null; graphId: string }> {
+  const action = mode === "forward" ? "createForward" : mode === "replyAll" ? "createReplyAll" : "createReply";
+  const draft = await graph<{ id: string; internetMessageId?: string; body?: { contentType?: string; content?: string } }>(account, `/me/messages/${encodeURIComponent(graphId)}/${action}`, { method: "POST" });
+  try {
+    const quoted = draft.body?.content ?? "";
+    const content =
+      draft.body?.contentType?.toLowerCase() === "text"
+        ? `${m.html}${quoted.trim() ? textToHtml(quoted) : ""}`
+        : /<body[^>]*>/i.test(quoted)
+          ? quoted.replace(/<body[^>]*>/i, (tag) => `${tag}${m.html}`)
+          : `${m.html}${quoted}`;
+    await graph(account, `/me/messages/${draft.id}`, {
+      method: "PATCH",
+      json: { subject: m.subject, body: { contentType: "HTML", content }, toRecipients: recipients(m.to), ccRecipients: recipients(m.cc), bccRecipients: recipients(m.bcc) },
+    });
+    await graph(account, `/me/messages/${draft.id}/send`, { method: "POST" });
+  } catch (err) {
+    await graph(account, `/me/messages/${draft.id}`, { method: "DELETE" }).catch(() => {});
+    throw err;
+  }
+  return { messageId: draft.internetMessageId ?? null, graphId: draft.id };
+}
+
+/**
+ * Keeps a reply to (or forward of) a private email private too: it's stored
+ * like the sync would store it, for the mailbox's teammate alone, so it never
+ * lands on the record by way of Sent Items. They can share it afterwards.
+ */
+export async function savePrivateReply(
+  account: ConnectedAccount,
+  sent: { graphId: string; messageId: string | null },
+  e: { to: string[]; subject: string; body: string | null; conversationId: string | null } & Links,
+) {
+  const db = await getDb();
+  await db
+    .insert(syncedEmails)
+    .values({
+      accountId: account.id,
+      externalId: sent.graphId,
+      internetMessageId: sent.messageId,
+      conversationId: e.conversationId,
+      direction: "outbound",
+      from: account.email,
+      to: e.to,
+      sentAt: new Date(),
+      status: "private",
+      reason: "Sent in answer to a private email",
+      subject: e.subject,
+      body: e.body,
+      personId: e.personId,
+      organizationId: e.organizationId,
+      clientId: e.clientId,
+    })
+    .onConflictDoNothing({ target: [syncedEmails.accountId, syncedEmails.externalId] });
+}
+
+/** One synced email, only if it came from this teammate's own mailbox and is still private to them. */
+export async function ownPrivateEmail(userId: string, syncedEmailId: string) {
+  const e = await ownSyncedEmail(userId, syncedEmailId);
+  return e?.status === "private" ? e : null;
+}
+
 // ─── Syncing ─────────────────────────────────────────────────────────────
 
 type GraphMessage = {

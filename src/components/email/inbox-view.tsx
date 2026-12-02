@@ -38,6 +38,7 @@ import { ReadNote } from "@/components/conversations/read-note";
 import type { RecordContext } from "@/lib/conversations/record-context";
 import type { ReadState } from "@/lib/conversations/read-rules";
 import { EmailTabs } from "./email-tabs";
+import { RespondActions } from "./respond-dialog";
 
 export type InboxSummary = { id: string; address: string; name: string | null; unread: number };
 
@@ -450,6 +451,9 @@ function ThreadPane({ thread }: { thread: OpenThread }) {
                     {m.attachments.map((a) => a.filename ?? "Attachment").join(", ")}
                   </p>
                 ) : null}
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] empty:hidden">
+                  <RespondActions target={{ kind: "inbox", id: m.id }} />
+                </div>
               </div>
             </li>
           );
