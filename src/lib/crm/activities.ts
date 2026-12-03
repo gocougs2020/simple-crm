@@ -5,6 +5,7 @@ import { interactionTypes, type ActivityType, type EntityType } from "@/lib/cons
 import { ActionError } from "@/lib/auth";
 import { zonedTime } from "@/lib/format";
 import { activityArchived, activityLive, shownOnRecord } from "@/lib/crm/activity-archive";
+import { notesFromBelow } from "@/lib/crm/client-notes";
 import { inRecordView, onRecord } from "@/lib/crm/files";
 import { privateMailCount, privateMailOn, type PrivateMail } from "@/lib/microsoft/mail";
 
@@ -163,9 +164,17 @@ export type TimelineFilter = "all" | "conversations" | "tasks";
 export const timelinePageSize = 50;
 
 const conversationTypes: ActivityType[] = [...interactionTypes, "note"];
-/** What's on a record's timeline. A person's also holds what they were on with others: a meeting they attended, an email they were copied on. */
+/**
+ * What's on a record's timeline. A person's also holds what they were on with
+ * others: a meeting they attended, an email they were copied on. A client's
+ * also holds the notes written on its people and organizations (`notesFromBelow`).
+ */
 const recordOn = (entity: EntityType, id: string) =>
-  entity === "person" ? or(eq(activities.personId, id), sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id = ${id})`)! : eq(linkColumn[entity], id);
+  entity === "person"
+    ? or(eq(activities.personId, id), sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id = ${id})`)!
+    : entity === "client"
+      ? or(eq(activities.clientId, id), notesFromBelow(id))!
+      : eq(linkColumn[entity], id);
 const isPast = or(isNotNull(activities.completedAt), isNull(activities.dueAt))!;
 const activityAt = sql`coalesce(${activities.occurredAt}, ${activities.completedAt}, ${activities.createdAt})`;
 
