@@ -5,7 +5,7 @@ import { interactionTypes, type ActivityType, type EntityType } from "@/lib/cons
 import { ActionError } from "@/lib/auth";
 import { zonedTime } from "@/lib/format";
 import { activityArchived, activityLive, shownOnRecord } from "@/lib/crm/activity-archive";
-import { activityFromBelow } from "@/lib/crm/client-activity";
+import { activityFromBelow, filesFromBelow } from "@/lib/crm/client-activity";
 import { inRecordView, onRecord } from "@/lib/crm/files";
 import { privateMailCount, privateMailOn, type PrivateMail } from "@/lib/microsoft/mail";
 
@@ -209,12 +209,13 @@ export async function timelinePage(entity: EntityType, id: string, viewerId: str
           .limit(n)
       : [],
     // A file attached to an activity shows on that activity, not as its own line. One attached to the record later shows on its own, whatever activity it came from.
+    // On a client, one whose activity rolled up to it shows on that activity too.
     filter === "all"
       ? db
           .select({ id: files.id, name: files.name, size: files.size, contentType: files.contentType, uploadedBy: files.uploadedBy, createdAt: files.createdAt, activityId: files.activityId, activityType: activities.type, publicToken: files.publicToken })
           .from(files)
           .leftJoin(activities, eq(activities.id, files.activityId))
-          .where(and(inRecordView(entity, id), isNull(files.deletedAt), sql`(${files.activityId} is null or ${own} is distinct from ${id})`, before ? lt(files.createdAt, before) : undefined))
+          .where(and(inRecordView(entity, id), isNull(files.deletedAt), sql`(${files.activityId} is null or ${own} is distinct from ${id})`, entity === "client" ? sql`not ${filesFromBelow(id)}` : undefined, before ? lt(files.createdAt, before) : undefined))
           .orderBy(desc(files.createdAt))
           .limit(n)
       : [],

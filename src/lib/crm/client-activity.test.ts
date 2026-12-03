@@ -7,7 +7,7 @@ import { asc, eq, inArray, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
-import { activityFromBelow, clientsReachedBy } from "./client-activity";
+import { activityFromBelow, clientsReachedBy, filesFromBelow } from "./client-activity";
 
 const { activities, clients, organizations, people } = schema;
 
@@ -114,6 +114,31 @@ describe("activity that reaches a client from below", () => {
     const all = await shown(ids.deal);
     for (const s of ["jane note", "jane call", "jane task"]) assert.ok(!all.includes(s), s);
     await db.update(people).set({ archivedAt: null }).where(eq(people.id, ids.jane));
+  });
+
+  it("includes activity archived with its person when asked to", async () => {
+    await db.update(people).set({ archivedAt: new Date() }).where(eq(people.id, ids.jane));
+    const all = (await db.select({ s: activities.subject }).from(activities).where(activityFromBelow(ids.deal, { includeArchived: true }))).map((r) => r.s);
+    for (const s of ["jane note", "jane call", "jane task"]) assert.ok(all.includes(s), s);
+    await db.update(people).set({ archivedAt: null }).where(eq(people.id, ids.jane));
+  });
+
+  it("brings the files attached to activity that rolls up, and only those", async () => {
+    const [bobEmail] = await db.select().from(activities).where(eq(activities.subject, "bob email"));
+    const [leeNote] = await db.select().from(activities).where(eq(activities.subject, "lee note"));
+    const [renewal] = await db.select().from(activities).where(eq(activities.subject, "renewal note"));
+    const [user] = await db.insert(schema.users).values({ name: "Sam", email: "sam@example.test" }).returning();
+    // Stored the way uploadLinks stores them: on the one record the activity was logged on.
+    const file = (name: string, a: typeof bobEmail) => ({ name, size: 1, contentType: "text/plain", url: `https://blob.test/${name}`, pathname: name, uploadedBy: user.id, personId: a.clientId ? null : a.personId, clientId: a.clientId, activityId: a.id });
+    await db.insert(schema.files).values([file("bob.txt", bobEmail), file("lee.txt", leeNote), file("renewal.txt", renewal)]);
+    // Joined to activities, as the timeline reads them.
+    const rows = await db
+      .select({ name: schema.files.name })
+      .from(schema.files)
+      .leftJoin(activities, eq(activities.id, schema.files.activityId))
+      .where(filesFromBelow(ids.deal))
+      .orderBy(asc(schema.files.name));
+    assert.deepEqual(rows.map((r) => r.name), ["bob.txt"]);
   });
 
   it("finds the clients to mark as just-touched, the reverse way", async () => {

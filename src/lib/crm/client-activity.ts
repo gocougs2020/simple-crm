@@ -1,5 +1,5 @@
 import { or, sql, type SQL } from "drizzle-orm";
-import { activities } from "@/db/schema";
+import { activities, files } from "@/db/schema";
 import { activityLive } from "@/lib/crm/activity-archive";
 import { organizationsOfClient } from "@/lib/crm/client-organizations";
 
@@ -32,17 +32,27 @@ export const peopleOfClient = (clientId: string | SQL) => {
  * Activity with this client's people or organizations that wasn't logged on a
  * client: on one of them, or with them among others (a meeting they attended,
  * an email they were copied on). Activity logged on another client stays
- * there. Activity archived with its person or organization is left out; the
- * client's own is matched separately (`activities.client_id`), archived or not.
+ * there. Activity archived with its person or organization is left out unless
+ * `includeArchived` (the API's lists ask for it); the client's own is matched
+ * separately (`activities.client_id`), archived or not.
  */
-export const activityFromBelow = (clientId: string | SQL) => {
+export const activityFromBelow = (clientId: string | SQL, o: { includeArchived?: boolean } = {}) => {
   const people = peopleOfClient(clientId);
   return sql`(${activities.clientId} is null and ${or(
     sql`${activities.personId} in ${people}`,
     sql`${activities.organizationId} in ${organizationsOfClient(clientId)}`,
     sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id in ${people})`,
-  )} and ${activityLive()})`;
+  )}${o.includeArchived ? sql`` : sql` and ${activityLive()}`})`;
 };
+
+/**
+ * Files (in a query on `files`) attached to activity that reaches this client
+ * from below, so a note or email that shows on the client keeps its files.
+ * The subquery names `activities` itself, so it reads the file's own activity
+ * even when the outer query joined that table too.
+ */
+export const filesFromBelow = (clientId: string | SQL) =>
+  sql`exists (select 1 from activities where activities.id = ${files.activityId} and ${activityFromBelow(clientId)})`;
 
 /**
  * The clients (in a query on `clients`) that activity with these people or
