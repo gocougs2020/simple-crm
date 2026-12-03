@@ -1,0 +1,65 @@
+import { or, sql, type SQL } from "drizzle-orm";
+import { activities } from "@/db/schema";
+import { activityLive } from "@/lib/crm/activity-archive";
+import { organizationsOfClient } from "@/lib/crm/client-organizations";
+
+/**
+ * Activity reaches a client from below. Everything that happens with a
+ * client's people or organizations (notes, calls, emails, texts, meetings,
+ * tasks) shows on the client too, so its page is the whole story of the
+ * account without anyone logging things twice. It's read, not copied: a
+ * person added to a client later brings their history with them, and one
+ * taken off takes it away.
+ */
+
+/**
+ * The ids of a client's people, as a subquery for `in (...)`: the same people
+ * as its People card (`clientPeople` in src/lib/crm/records.ts), archived ones
+ * included so their history still counts. Its contact, those added on it, and
+ * everyone at an organization it's tied to.
+ */
+export const peopleOfClient = (clientId: string | SQL) => {
+  const orgs = organizationsOfClient(clientId);
+  return sql`(select c.person_id from clients c where c.id = ${clientId} and c.person_id is not null
+    union select cp.person_id from client_people cp where cp.client_id = ${clientId}
+    union select p.id from people p where p.organization_id in ${orgs}
+    union select po.person_id from person_organizations po where po.organization_id in ${orgs})`;
+};
+
+/**
+ * Activity with this client's people or organizations, wherever it was
+ * logged: on one of them, on another client of theirs, or with them among
+ * others (a meeting they attended, an email they were copied on). Activity
+ * archived with another record is left out; the client's own is matched
+ * separately (`activities.client_id`), archived or not.
+ */
+export const activityFromBelow = (clientId: string | SQL) => {
+  const people = peopleOfClient(clientId);
+  return sql`(${or(
+    sql`${activities.personId} in ${people}`,
+    sql`${activities.organizationId} in ${organizationsOfClient(clientId)}`,
+    sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id in ${people})`,
+  )} and ${activityLive()})`;
+};
+
+/**
+ * The clients (in a query on `clients`) that activity with these people or
+ * this organization shows on: the reverse of `activityFromBelow`, for marking
+ * them as just-touched.
+ */
+export function clientsReachedBy(l: { personIds?: string[]; organizationId?: string | null }) {
+  const ids = l.personIds?.length ? sql.join(l.personIds.map((id) => sql`${id}::uuid`), sql`, `) : null;
+  // Written out in full: an update renders columns without their table, which a subquery on people would read as its own.
+  const orgs = sql.raw(`(select "clients"."organization_id" where "clients"."organization_id" is not null union select co.organization_id from client_organizations co where co.client_id = "clients"."id")`);
+  const conditions: SQL[] = [];
+  if (ids) {
+    conditions.push(
+      sql`"clients"."person_id" in (${ids})`,
+      sql`exists (select 1 from client_people cp where cp.client_id = "clients"."id" and cp.person_id in (${ids}))`,
+      sql`exists (select 1 from people p where p.id in (${ids}) and p.organization_id in ${orgs})`,
+      sql`exists (select 1 from person_organizations po where po.person_id in (${ids}) and po.organization_id in ${orgs})`,
+    );
+  }
+  if (l.organizationId) conditions.push(sql`${l.organizationId}::uuid in ${orgs}`);
+  return conditions.length ? or(...conditions)! : sql`false`;
+}

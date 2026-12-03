@@ -1,5 +1,6 @@
 import "server-only";
-import { inArray, sql } from "drizzle-orm";
+import { inArray, or, sql } from "drizzle-orm";
+import { clientsReachedBy } from "@/lib/crm/client-activity";
 import { getDb, schema, type Database } from "@/db";
 import { eventRow, inChunks, type EventInput } from "./event-rows";
 
@@ -72,6 +73,11 @@ export async function touchPeople(personIds: string[], at = new Date()) {
     .update(schema.people)
     .set({ lastActivityAt: sql`greatest(coalesce("people"."last_activity_at", ${at}), ${at})` })
     .where(inArray(schema.people.id, [...new Set(personIds)]));
+  // Their clients too: activity with a client's people shows on the client (src/lib/crm/client-activity.ts).
+  await db
+    .update(schema.clients)
+    .set({ lastActivityAt: sql`greatest(coalesce("clients"."last_activity_at", ${at}), ${at})` })
+    .where(clientsReachedBy({ personIds: [...new Set(personIds)] }));
 }
 
 /** Marks records as just-touched, for "last activity" columns and sorting. */
@@ -82,6 +88,14 @@ export async function touch(links: { personId?: string | null; organizationId?: 
   if (links.personId) ops.push(db.update(schema.people).set({ lastActivityAt: later(sql.raw(`"people"."last_activity_at"`)) }).where(inArray(schema.people.id, [links.personId])));
   if (links.organizationId)
     ops.push(db.update(schema.organizations).set({ lastActivityAt: later(sql.raw(`"organizations"."last_activity_at"`)) }).where(inArray(schema.organizations.id, [links.organizationId])));
-  if (links.clientId) ops.push(db.update(schema.clients).set({ lastActivityAt: later(sql.raw(`"clients"."last_activity_at"`)) }).where(inArray(schema.clients.id, [links.clientId])));
+  // The client it was logged on, and every client its person or organization is on: their activity shows there too (src/lib/crm/client-activity.ts).
+  const reached = links.personId || links.organizationId ? clientsReachedBy({ personIds: links.personId ? [links.personId] : [], organizationId: links.organizationId }) : undefined;
+  if (links.clientId || reached)
+    ops.push(
+      db
+        .update(schema.clients)
+        .set({ lastActivityAt: later(sql.raw(`"clients"."last_activity_at"`)) })
+        .where(or(links.clientId ? inArray(schema.clients.id, [links.clientId]) : undefined, reached)),
+    );
   await Promise.all(ops);
 }

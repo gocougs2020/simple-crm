@@ -3,6 +3,8 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-
 import { ActionError, NotFoundError } from "@/lib/errors";
 import { appConfig } from "@/app.config";
 import { getDb, schema } from "@/db";
+import { peopleOfClient } from "@/lib/crm/client-activity";
+import { organizationsOfClient } from "@/lib/crm/client-organizations";
 import { touch } from "@/lib/crm/events";
 import { linksForEmails, type Links } from "@/lib/crm/match";
 import type { LoadedAttachment } from "@/lib/email/attachments";
@@ -581,8 +583,14 @@ export type PrivateMail = { id: string; direction: "inbound" | "outbound"; from:
  * a timeline shows it to them and to nobody else.
  */
 const privateMailWhere = (entity: "person" | "organization" | "client", id: string, viewerId: string) => {
-  const column = entity === "person" ? syncedEmails.personId : entity === "organization" ? syncedEmails.organizationId : syncedEmails.clientId;
-  return and(eq(schema.connectedAccounts.userId, viewerId), eq(syncedEmails.status, "private"), eq(column, id));
+  // A client's also holds their private mail with its people and organizations, as its timeline holds the rest (src/lib/crm/client-activity.ts).
+  const on =
+    entity === "person"
+      ? eq(syncedEmails.personId, id)
+      : entity === "organization"
+        ? eq(syncedEmails.organizationId, id)
+        : or(eq(syncedEmails.clientId, id), sql`${syncedEmails.personId} in ${peopleOfClient(id)}`, sql`${syncedEmails.organizationId} in ${organizationsOfClient(id)}`);
+  return and(eq(schema.connectedAccounts.userId, viewerId), eq(syncedEmails.status, "private"), on);
 };
 
 export async function privateMailOn(entity: "person" | "organization" | "client", id: string, viewerId: string, o: { before?: Date | null; limit?: number } = {}): Promise<PrivateMail[]> {

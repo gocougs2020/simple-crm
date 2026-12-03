@@ -19,7 +19,7 @@ const ids = (...names: string[]) => z.object(Object.fromEntries(names.map((n) =>
 const links = {
   personId: z.uuid().optional().describe("Only those linked to this person."),
   organizationId: z.uuid().optional().describe("Only those linked to this organization."),
-  clientId: z.uuid().optional().describe("Only those linked to this client. Notes written on its contact, its people or its organization count as on it too."),
+  clientId: z.uuid().optional().describe("Only those on this client: logged on it, or with its contact, its people or its organizations, as its page shows."),
 };
 const includeArchived = { includeArchived: queryBool.optional().describe("Include activities archived with their record (its client, else its person, else its organization). Defaults to false.") };
 const linkFields = {
@@ -75,7 +75,7 @@ function recordOps(e: typeof P) {
       path: `${e.path}/{id}/timeline`,
       tag: e.tag,
       summary: `A ${e.one}'s timeline`,
-      description: `Planned activity, then everything logged and changed, newest first. The quickest way to catch up on a relationship.${e === C ? " Includes the notes written on the client's contact, its people and its organization." : ""}`,
+      description: `Planned activity, then everything logged and changed, newest first. The quickest way to catch up on a relationship.${e === C ? " Includes everything with the client's contact, its people and its organizations, wherever it was logged." : ""}`,
       permission: "records:read",
       params: idParam,
       query: timelineQuery,
