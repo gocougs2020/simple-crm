@@ -7,7 +7,9 @@ import { organizationsOfClient } from "@/lib/crm/client-organizations";
  * Activity reaches a client from below. Everything that happens with a
  * client's people or organizations (notes, calls, emails, texts, meetings,
  * tasks) shows on the client too, so its page is the whole story of the
- * account without anyone logging things twice. It's read, not copied: a
+ * account without anyone logging things twice. What's logged on a client
+ * stays with that client: it's about that relationship, so it doesn't show
+ * on the organization's other clients. It's read, not copied: a
  * person added to a client later brings their history with them, and one
  * taken off takes it away.
  */
@@ -27,15 +29,15 @@ export const peopleOfClient = (clientId: string | SQL) => {
 };
 
 /**
- * Activity with this client's people or organizations, wherever it was
- * logged: on one of them, on another client of theirs, or with them among
- * others (a meeting they attended, an email they were copied on). Activity
- * archived with another record is left out; the client's own is matched
- * separately (`activities.client_id`), archived or not.
+ * Activity with this client's people or organizations that wasn't logged on a
+ * client: on one of them, or with them among others (a meeting they attended,
+ * an email they were copied on). Activity logged on another client stays
+ * there. Activity archived with its person or organization is left out; the
+ * client's own is matched separately (`activities.client_id`), archived or not.
  */
 export const activityFromBelow = (clientId: string | SQL) => {
   const people = peopleOfClient(clientId);
-  return sql`(${or(
+  return sql`(${activities.clientId} is null and ${or(
     sql`${activities.personId} in ${people}`,
     sql`${activities.organizationId} in ${organizationsOfClient(clientId)}`,
     sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id in ${people})`,
@@ -44,8 +46,8 @@ export const activityFromBelow = (clientId: string | SQL) => {
 
 /**
  * The clients (in a query on `clients`) that activity with these people or
- * this organization shows on: the reverse of `activityFromBelow`, for marking
- * them as just-touched.
+ * this organization shows on when it isn't logged on a client: the reverse
+ * of `activityFromBelow`, for marking them as just-touched.
  */
 export function clientsReachedBy(l: { personIds?: string[]; organizationId?: string | null }) {
   const ids = l.personIds?.length ? sql.join(l.personIds.map((id) => sql`${id}::uuid`), sql`, `) : null;

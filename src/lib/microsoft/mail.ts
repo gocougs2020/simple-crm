@@ -583,13 +583,13 @@ export type PrivateMail = { id: string; direction: "inbound" | "outbound"; from:
  * a timeline shows it to them and to nobody else.
  */
 const privateMailWhere = (entity: "person" | "organization" | "client", id: string, viewerId: string) => {
-  // A client's also holds their private mail with its people and organizations, as its timeline holds the rest (src/lib/crm/client-activity.ts).
+  // A client's also holds their private mail with its people and organizations that isn't on another client, as its timeline holds the rest (src/lib/crm/client-activity.ts).
   const on =
     entity === "person"
       ? eq(syncedEmails.personId, id)
       : entity === "organization"
         ? eq(syncedEmails.organizationId, id)
-        : or(eq(syncedEmails.clientId, id), sql`${syncedEmails.personId} in ${peopleOfClient(id)}`, sql`${syncedEmails.organizationId} in ${organizationsOfClient(id)}`);
+        : or(eq(syncedEmails.clientId, id), and(isNull(syncedEmails.clientId), or(sql`${syncedEmails.personId} in ${peopleOfClient(id)}`, sql`${syncedEmails.organizationId} in ${organizationsOfClient(id)}`)));
   return and(eq(schema.connectedAccounts.userId, viewerId), eq(syncedEmails.status, "private"), on);
 };
 

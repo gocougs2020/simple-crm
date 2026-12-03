@@ -75,7 +75,12 @@ describe("activity that reaches a client from below", () => {
     (await db.select({ s: activities.subject }).from(activities).where(activityFromBelow(clientId)).orderBy(asc(activities.subject))).map((r) => r.s);
 
   it("shows every kind of activity with its people and organizations", async () => {
-    assert.deepEqual(await shown(ids.deal), ["acme note", "ana note", "bob email", "deal note", "jane call", "jane note", "jane task", "kim text", "lee meeting", "renewal note"]);
+    assert.deepEqual(await shown(ids.deal), ["acme note", "ana note", "bob email", "jane call", "jane note", "jane task", "kim text", "lee meeting"]);
+  });
+
+  it("keeps what was logged on a client with that client", async () => {
+    assert.ok(!(await shown(ids.deal)).includes("renewal note"));
+    assert.ok(!(await shown(ids.other)).includes("deal note"));
   });
 
   it("leaves out people and organizations that aren't on it", async () => {
@@ -84,8 +89,8 @@ describe("activity that reaches a client from below", () => {
     assert.ok(!all.includes("hooli note"));
   });
 
-  it("reaches every client of the organization, including what was logged on another of them", async () => {
-    assert.deepEqual(await shown(ids.other), ["acme note", "ana note", "bob email", "deal note", "jane call", "jane note", "jane task", "renewal note"]);
+  it("reaches every client of the organization", async () => {
+    assert.deepEqual(await shown(ids.other), ["acme note", "ana note", "bob email", "jane call", "jane note", "jane task"]);
   });
 
   it("counts an organization kept from a merge", async () => {
@@ -94,7 +99,7 @@ describe("activity that reaches a client from below", () => {
 
   it("adds to what's logged on the client itself, as the client's timeline reads it", async () => {
     const rows = await db.select({ s: activities.subject }).from(activities).where(or(eq(activities.clientId, ids.deal), activityFromBelow(ids.deal))).orderBy(asc(activities.subject));
-    assert.equal(rows.length, 10);
+    assert.deepEqual(rows.map((r) => r.s), ["acme note", "ana note", "bob email", "deal note", "jane call", "jane note", "jane task", "kim text", "lee meeting"]);
   });
 
   it("follows the client's people as they change", async () => {
@@ -108,7 +113,6 @@ describe("activity that reaches a client from below", () => {
     await db.update(people).set({ archivedAt: new Date() }).where(eq(people.id, ids.jane));
     const all = await shown(ids.deal);
     for (const s of ["jane note", "jane call", "jane task"]) assert.ok(!all.includes(s), s);
-    assert.ok(all.includes("deal note"), "a note logged on another client stays with it");
     await db.update(people).set({ archivedAt: null }).where(eq(people.id, ids.jane));
   });
 

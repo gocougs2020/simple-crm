@@ -366,6 +366,6 @@ async function logSent(
   if (otherIds.length) await setActivityPeople(activity.id, otherIds);
   if (contact) {
     await touch(links, now);
-    await touchPeople(otherIds, now);
+    await touchPeople(otherIds, now, links.clientId);
   }
 }

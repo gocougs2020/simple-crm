@@ -1,5 +1,5 @@
 import "server-only";
-import { inArray, or, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { clientsReachedBy } from "@/lib/crm/client-activity";
 import { getDb, schema, type Database } from "@/db";
 import { eventRow, inChunks, type EventInput } from "./event-rows";
@@ -65,15 +65,20 @@ export function diff<T extends Record<string, unknown>>(before: T, patch: Partia
   return changes;
 }
 
-/** Marks several people as just-touched in one update (everyone else on a meeting or an email). */
-export async function touchPeople(personIds: string[], at = new Date()) {
+/**
+ * Marks several people as just-touched in one update (everyone else on a
+ * meeting or an email). `onClientId` is the client the activity was logged
+ * on, if any: then it stays with that client, and theirs aren't touched.
+ */
+export async function touchPeople(personIds: string[], at = new Date(), onClientId?: string | null) {
   if (!personIds.length) return;
   const db = await getDb();
   await db
     .update(schema.people)
     .set({ lastActivityAt: sql`greatest(coalesce("people"."last_activity_at", ${at}), ${at})` })
     .where(inArray(schema.people.id, [...new Set(personIds)]));
-  // Their clients too: activity with a client's people shows on the client (src/lib/crm/client-activity.ts).
+  // Their clients too: activity with a client's people shows on the client (src/lib/crm/client-activity.ts), unless it was logged on a client.
+  if (onClientId) return;
   await db
     .update(schema.clients)
     .set({ lastActivityAt: sql`greatest(coalesce("clients"."last_activity_at", ${at}), ${at})` })
@@ -88,14 +93,12 @@ export async function touch(links: { personId?: string | null; organizationId?: 
   if (links.personId) ops.push(db.update(schema.people).set({ lastActivityAt: later(sql.raw(`"people"."last_activity_at"`)) }).where(inArray(schema.people.id, [links.personId])));
   if (links.organizationId)
     ops.push(db.update(schema.organizations).set({ lastActivityAt: later(sql.raw(`"organizations"."last_activity_at"`)) }).where(inArray(schema.organizations.id, [links.organizationId])));
-  // The client it was logged on, and every client its person or organization is on: their activity shows there too (src/lib/crm/client-activity.ts).
-  const reached = links.personId || links.organizationId ? clientsReachedBy({ personIds: links.personId ? [links.personId] : [], organizationId: links.organizationId }) : undefined;
-  if (links.clientId || reached)
-    ops.push(
-      db
-        .update(schema.clients)
-        .set({ lastActivityAt: later(sql.raw(`"clients"."last_activity_at"`)) })
-        .where(or(links.clientId ? inArray(schema.clients.id, [links.clientId]) : undefined, reached)),
-    );
+  // The client it was logged on, which keeps it; otherwise every client its person or organization is on, where it shows too (src/lib/crm/client-activity.ts).
+  const onClients = links.clientId
+    ? inArray(schema.clients.id, [links.clientId])
+    : links.personId || links.organizationId
+      ? clientsReachedBy({ personIds: links.personId ? [links.personId] : [], organizationId: links.organizationId })
+      : undefined;
+  if (onClients) ops.push(db.update(schema.clients).set({ lastActivityAt: later(sql.raw(`"clients"."last_activity_at"`)) }).where(onClients));
   await Promise.all(ops);
 }

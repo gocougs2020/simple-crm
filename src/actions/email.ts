@@ -8,7 +8,7 @@ import { getDb, schema } from "@/db";
 import { run, type Result } from "@/lib/action";
 import { ActionError, actionEditor, actionUser, isAdmin } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
-import { touch } from "@/lib/crm/events";
+import { touch, touchPeople } from "@/lib/crm/events";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/crm/schemas";
 import { setActivityPeople } from "@/lib/crm/service/activities";
 import { planRecipients } from "@/lib/email/recipients";
@@ -200,7 +200,7 @@ export async function sendRecordEmail(input: z.input<typeof sendInput>): Promise
     // It's on the timeline of everyone it went to, and counts as contact with each of them.
     if (plan.otherPersonIds.length) {
       await setActivityPeople(activity.id, plan.otherPersonIds);
-      for (const personId of plan.otherPersonIds) await touch({ personId }, now);
+      await touchPeople(plan.otherPersonIds, now, links.clientId);
     }
     refresh();
     return { activityId: activity.id };
