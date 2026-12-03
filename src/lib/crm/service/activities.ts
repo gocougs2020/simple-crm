@@ -124,7 +124,7 @@ export async function logActivity(a: Actor, input: ActivityInput, opts: { requir
     .returning({ id: activities.id });
   if (others.length) await setActivityPeople(row.id, others);
   if (done) {
-    await Promise.all([touch(links, occurredAt ?? now), touchPeople(others, occurredAt ?? now)]);
+    await Promise.all([touch(links, occurredAt ?? now), touchPeople(others, occurredAt ?? now, links.clientId)]);
   } else if (onCalendar(data.type)) calendarChanged(row.id);
   if (data.type === "note") noteWritten(a, { id: row.id, people: others, ...links }, htmlToText(body), await mentionedIn(body));
   activityLogged(a, { id: row.id, type: data.type, subject: data.subject ?? null, text: htmlToText(body), done, assigneeId, people: others, ...links });
@@ -301,6 +301,7 @@ export async function setCompleted(a: Actor, activityId: string, completed: bool
     await touchPeople(
       others.map((o) => o.personId),
       now,
+      row.clientId,
     );
   }
   let clientWithoutNext: string | null = null;

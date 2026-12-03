@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { schema } from "@/db";
+import * as schema from "@/db/schema";
 
 /**
  * A client is tied to its main organization (`clients.organization_id`) and
