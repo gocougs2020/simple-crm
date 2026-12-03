@@ -1,5 +1,5 @@
 import "server-only";
-import { filesFromBelow } from "@/lib/crm/client-activity";
+import { activityIdsFromBelow } from "@/lib/crm/client-activity";
 import { organizationsOfClient } from "@/lib/crm/client-organizations";
 import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -37,16 +37,27 @@ export function onRecord(entity: EntityType, id: string) {
  * What a record's Files card and timeline show. A person or an organization
  * shows its own files. A client also shows its contact's, its people's and
  * its organization's, and those attached to activity that reaches it from
- * below (`filesFromBelow`), so a note that shows there keeps its files:
+ * below (`activityIdsFromBelow`), so a note that shows there keeps its files:
  * files reach a client from below, never the other way.
+ *
+ * An `in (...)` over a union of indexed lookups, one per way a file can be
+ * there, rather than an `or` of them, which makes Postgres read every file.
  */
 export function inRecordView(entity: EntityType, id: string) {
-  if (entity !== "client") return onRecord(entity, id);
+  if (entity !== "client") {
+    const column = sql.raw(entity === "person" ? "person_id" : "organization_id");
+    return sql`${files.id} in (select f.id from files f where f.${column} = ${id} union select fl.file_id from file_links fl where fl.${column} = ${id})`;
+  }
   const people = sql`(select c.person_id from clients c where c.id = ${id} and c.person_id is not null union select cp.person_id from client_people cp where cp.client_id = ${id})`;
   // Its main organization and any kept from a merge.
   const orgs = organizationsOfClient(id);
-  return sql`(${files.clientId} = ${id} or ${files.personId} in ${people} or ${files.organizationId} in ${orgs} or ${filesFromBelow(id)}
-    or exists (select 1 from file_links fl where fl.file_id = ${files.id} and (fl.client_id = ${id} or fl.person_id in ${people} or fl.organization_id in ${orgs})))`;
+  return sql`${files.id} in (select f.id from files f where f.client_id = ${id}
+    union select f.id from files f where f.person_id in ${people}
+    union select f.id from files f where f.organization_id in ${orgs}
+    union select f.id from files f where f.activity_id in (${activityIdsFromBelow(id)})
+    union select fl.file_id from file_links fl where fl.client_id = ${id}
+    union select fl.file_id from file_links fl where fl.person_id in ${people}
+    union select fl.file_id from file_links fl where fl.organization_id in ${orgs})`;
 }
 
 /** Every file in the CRM, except chat uploads nobody posted. */
