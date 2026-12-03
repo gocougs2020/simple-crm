@@ -3,11 +3,11 @@ import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
-import { asc, eq, inArray, or } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
-import { activityFromBelow, clientsReachedBy, filesFromBelow } from "./client-activity";
+import { activityFromBelow, activityOnClient, clientsReachedBy, filesFromBelow } from "./client-activity";
 
 const { activities, clients, organizations, people } = schema;
 
@@ -98,8 +98,16 @@ describe("activity that reaches a client from below", () => {
   });
 
   it("adds to what's logged on the client itself, as the client's timeline reads it", async () => {
-    const rows = await db.select({ s: activities.subject }).from(activities).where(or(eq(activities.clientId, ids.deal), activityFromBelow(ids.deal))).orderBy(asc(activities.subject));
+    const rows = await db.select({ s: activities.subject }).from(activities).where(activityOnClient(ids.deal)).orderBy(asc(activities.subject));
     assert.deepEqual(rows.map((r) => r.s), ["acme note", "ana note", "bob email", "deal note", "jane call", "jane note", "jane task", "kim text", "lee meeting"]);
+  });
+
+  it("keeps the client's own activity when its contact is archived", async () => {
+    await db.update(people).set({ archivedAt: new Date() }).where(eq(people.id, ids.jane));
+    const rows = (await db.select({ s: activities.subject }).from(activities).where(activityOnClient(ids.deal))).map((r) => r.s);
+    assert.ok(rows.includes("deal note"));
+    assert.ok(!rows.includes("jane note"));
+    await db.update(people).set({ archivedAt: null }).where(eq(people.id, ids.jane));
   });
 
   it("follows the client's people as they change", async () => {
@@ -139,6 +147,11 @@ describe("activity that reaches a client from below", () => {
       .where(filesFromBelow(ids.deal))
       .orderBy(asc(schema.files.name));
     assert.deepEqual(rows.map((r) => r.name), ["bob.txt"]);
+    // A file on no activity isn't one of them, and negating that keeps it.
+    const [loose] = await db.insert(schema.files).values({ name: "loose.txt", size: 1, contentType: "text/plain", url: "https://blob.test/loose.txt", pathname: "loose.txt", uploadedBy: user.id, clientId: ids.deal }).returning();
+    const kept = await db.select({ name: schema.files.name }).from(schema.files).where(sql`not ${filesFromBelow(ids.deal)}`);
+    assert.ok(kept.some((r) => r.name === loose.name));
+    assert.ok(!kept.some((r) => r.name === "bob.txt"));
   });
 
   it("finds the clients to mark as just-touched, the reverse way", async () => {
@@ -154,6 +167,9 @@ describe("activity that reaches a client from below", () => {
     assert.deepEqual(await reached({ organizationId: ids.hooli }), [ids.merged]);
     assert.deepEqual(await reached({ personIds: [ids.lee], organizationId: ids.initech }), []);
     assert.deepEqual(await reached({}), []);
+    // Through a second organization the person is at (Ana is at Globex and Acme).
+    const [ana] = await db.select().from(people).where(eq(people.firstName, "Ana"));
+    assert.deepEqual(await reached({ personIds: [ana.id] }), [ids.deal, ids.other].sort());
     // Every client the activity shows on is touched by it.
     const [jane] = await db.select().from(activities).where(inArray(activities.subject, ["jane call"]));
     for (const c of await reached({ personIds: [jane.personId!], organizationId: jane.organizationId })) assert.ok((await shown(c)).includes("jane call"));

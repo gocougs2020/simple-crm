@@ -12,7 +12,7 @@ import { listProductDescriptions, stripeProductUsage } from "@/lib/crm/product-d
 import { productDescriber, productKey } from "@/lib/product-rules";
 import { actorUserId, type Actor } from "@/lib/crm/actor";
 import { clientAtOrganization } from "@/lib/crm/client-organizations";
-import { activityFromBelow } from "@/lib/crm/client-activity";
+import { activityOnClient } from "@/lib/crm/client-activity";
 import { asTimelineItem, lastContactOn, pinnedOn, plannedOn, timelinePage, type NoteReply } from "@/lib/crm/activities";
 import { activityArchived, activityLive } from "@/lib/crm/activity-archive";
 import { effectiveTags, listLabels } from "@/lib/crm/labels";
@@ -490,7 +490,7 @@ export async function listActivities(a: Actor, f: ActivityListFilter) {
   if (f.personId) where.push(or(eq(activities.personId, f.personId), sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id = ${f.personId})`));
   if (f.organizationId) where.push(eq(activities.organizationId, f.organizationId));
   // A client's activity includes everything with its people and organizations, as on its page.
-  if (f.clientId) where.push(or(eq(activities.clientId, f.clientId), activityFromBelow(f.clientId, { includeArchived: f.includeArchived })));
+  if (f.clientId) where.push(activityOnClient(f.clientId, { includeArchived: f.includeArchived }));
   if (f.unlinked) where.push(isNull(activities.personId), isNull(activities.organizationId), isNull(activities.clientId));
   if (f.dueBefore) where.push(lte(activities.dueAt, new Date(f.dueBefore)));
   if (f.dueAfter) where.push(gte(activities.dueAt, new Date(f.dueAfter)));
