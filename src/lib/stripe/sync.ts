@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { recordEvent } from "@/lib/crm/events";
-import { allCustomers, allSubscriptions, chargesSince, customersByEmail, getInvoice, invoicesSince, openInvoices, productNames, stripeAccounts, stripeConfigured, subscriptionsOf, type StripeCharge, type StripeCustomer, type StripeInvoice, type StripeSubscription } from "@/lib/stripe";
+import { allCustomers, allSubscriptions, chargesSince, customersByEmail, getCharge, getCustomer, getInvoice, invoicesSince, openInvoices, productNames, stripeAccounts, stripeConfigured, StripeError, subscriptionsOf, type StripeCharge, type StripeCustomer, type StripeInvoice, type StripeSubscription } from "@/lib/stripe";
 import { chargeActivity, invoiceActivity, type ActivityRecord } from "./activity";
 import { collected, discountShare, liveStatuses, monthlyAmount, netMonthly } from "./rules";
 import { syncedProductLines, type ProductFamily } from "@/lib/product-rules";
@@ -431,4 +431,41 @@ export async function syncClient(clientId: string) {
     }),
   );
   await refreshClientBilling(clientId, { fresh });
+}
+
+/**
+ * One payment changed in Stripe (a refund, from the webhook): reads its
+ * customer's last year of payments and open invoices again, so what they
+ * collected in the last 30 and 365 days, the Billing page's rows and totals,
+ * and the rollup on their clients (`stripe_collected`) show it now rather than
+ * after the next daily sync. Returns the customer, for the caller to expire
+ * the client page's cached copy of it.
+ */
+export async function syncCharge(account: string, chargeId: string) {
+  const charge = await getCharge(account, chargeId);
+  const now = new Date();
+  const customerId = charge.customer ?? null;
+  // Before the first full run has copied the account's history, rows saved here would make it skip that history.
+  const copying = await hasActivity(account);
+  if (!customerId) {
+    if (copying) await saveActivity(account, [], [charge], now);
+    return { customerId: null, clients: 0 };
+  }
+  const since = Math.floor(now.getTime() / 1000) - 365 * DAY;
+  // A customer deleted in Stripe has no totals to keep; its payment's row is still saved, and the next daily run removes the customer.
+  const [customer, charges, unpaid] = await Promise.all([
+    getCustomer(account, customerId).catch((err) => (err instanceof StripeError && err.status === 404 ? null : Promise.reject(err))),
+    chargesSince(account, since, customerId),
+    openInvoices(account, customerId),
+  ]);
+  if (customer) await saveCustomers(account, [customer], now, moneyByCustomer(charges, unpaid, now));
+  // The refunded payment may be older than the year just read; it's saved either way.
+  if (copying) await saveActivity(account, unpaid, [...charges.filter((c) => c.id !== charge.id), charge], now);
+  const db = await getDb();
+  const clients = rowsOf<{ client_id: string }>(
+    await db.execute(sql`select distinct m.client_id from ${clientCustomers()} m join clients c on c.id = m.client_id where m.account = ${account} and m.customer_id = ${customerId}`),
+  );
+  // Not stamped as a full look: the client's subscriptions weren't read again.
+  for (const c of clients) await refreshClientBilling(c.client_id, { fresh: false });
+  return { customerId, clients: clients.length };
 }

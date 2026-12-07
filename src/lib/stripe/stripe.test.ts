@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { describe, it } from "node:test";
 import { parseStripeAccounts } from "./accounts";
 import { changeSubscriptionForm, newSubscriptionForm, per, toCents } from "./changes";
+import { SIGNATURE_TOLERANCE, refundedChargeId, verifyStripeSignature, webhookSecrets } from "./webhook";
 import { collected, discountShare, invoiceItems, monthlyAmount, netMonthly, nextCharge, perMonth, rollUpStatus, upcomingByLine } from "./rules";
 
 describe("Stripe accounts from the environment", () => {
@@ -259,5 +261,37 @@ describe("The next charge or invoice per product line", () => {
   it("never calls a draft overdue, even one with only the day it was made", () => {
     const out = upcomingByLine([{ ...none, unpaid: [{ at: 100, dated: false, dueDate: null, remaining: 9_000, currency: "usd", lines: [{ name: "VRA", amount: 9_000 }] }] }], 1_000);
     assert.deepEqual(out.VRA, { at: 100, amount: 9_000, currency: "usd", kind: "invoice", partial: false, overdue: false, undated: true });
+  });
+});
+
+describe("Stripe webhook", () => {
+  const sign = (payload: string, secret: string, t: number) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${payload}`).digest("hex")}`;
+  const now = 1_800_000_000_000;
+  const t = now / 1000;
+
+  it("reads one signing secret per account, named like the keys", () => {
+    assert.deepEqual(webhookSecrets({ STRIPE_WEBHOOK_SECRET: " whsec_d ", STRIPE_WEBHOOK_SECRET_CORECRUIT: "whsec_c", STRIPE_WEBHOOK_SECRET_bad: "x", STRIPE_WEBHOOK_SECRET_EMPTY: " " }), [
+      { account: "default", secret: "whsec_d" },
+      { account: "corecruit", secret: "whsec_c" },
+    ]);
+  });
+
+  it("accepts Stripe's signature and refuses a wrong secret, a changed body or an old event", () => {
+    const body = '{"type":"charge.refunded"}';
+    assert.equal(verifyStripeSignature(body, sign(body, "whsec_a", t), "whsec_a", now), true);
+    assert.equal(verifyStripeSignature(body, `${sign(body, "whsec_b", t)},v1=${sign(body, "whsec_a", t).split("v1=")[1]}`, "whsec_a", now), true);
+    assert.equal(verifyStripeSignature(body, sign(body, "whsec_b", t), "whsec_a", now), false);
+    assert.equal(verifyStripeSignature(`${body} `, sign(body, "whsec_a", t), "whsec_a", now), false);
+    assert.equal(verifyStripeSignature(body, sign(body, "whsec_a", t - SIGNATURE_TOLERANCE - 1), "whsec_a", now), false);
+    assert.equal(verifyStripeSignature(body, null, "whsec_a", now), false);
+    assert.equal(verifyStripeSignature(body, "t=abc,v1=zz", "whsec_a", now), false);
+  });
+
+  it("finds the refunded payment in charge and refund events, and ignores the rest", () => {
+    assert.equal(refundedChargeId({ type: "charge.refunded", data: { object: { object: "charge", id: "ch_1" } } }), "ch_1");
+    assert.equal(refundedChargeId({ type: "refund.created", data: { object: { object: "refund", id: "re_1", charge: "ch_2" } } }), "ch_2");
+    assert.equal(refundedChargeId({ type: "charge.refund.updated", data: { object: { object: "refund", id: "re_1", charge: { id: "ch_3" } } } }), "ch_3");
+    assert.equal(refundedChargeId({ type: "refund.created", data: { object: { object: "refund", id: "re_1", charge: null } } }), null);
+    assert.equal(refundedChargeId({ type: "charge.succeeded", data: { object: { object: "charge", id: "ch_1" } } }), null);
   });
 });

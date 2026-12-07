@@ -37,7 +37,15 @@ export function stripeAccountLabel(id: string) {
   return accounts.find((a) => a.id === id)?.label ?? id;
 }
 
-export class StripeError extends Error {}
+export class StripeError extends Error {
+  /** Stripe's HTTP status, when it answered with an error. 404: that object isn't there (or was deleted). */
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 type Params = Record<string, string | string[] | number | undefined>;
 
@@ -61,7 +69,7 @@ async function get<T>(accountId: string, path: string, params: Params = {}): Pro
     signal: AbortSignal.timeout(20_000),
   });
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`);
+  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`, res.status);
   return body as T;
 }
 
@@ -216,7 +224,7 @@ export function stripeDashboardUrl(accountId: string, customerId: string) {
 
 export async function getCustomer(accountId: string, id: string) {
   const c = await get<StripeCustomer>(accountId, `customers/${encodeURIComponent(id)}`);
-  if (c.deleted) throw new StripeError("That Stripe customer was deleted.");
+  if (c.deleted) throw new StripeError("That Stripe customer was deleted.", 404);
   return c;
 }
 
@@ -272,6 +280,8 @@ export const invoicesSince = (accountId: string, since?: number) => listAll<Stri
 /** One invoice, for one the daily window no longer reaches. */
 export const getInvoice = (accountId: string, id: string) => get<StripeInvoice>(accountId, `invoices/${encodeURIComponent(id)}`);
 /** Invoices sent and not yet paid, for one customer or the whole account. */
+/** One payment, as Stripe has it now (what was refunded included). */
+export const getCharge = (accountId: string, id: string) => get<StripeCharge>(accountId, `charges/${encodeURIComponent(id)}`);
 export const openInvoices = (accountId: string, customerId?: string) => listAll<StripeInvoice>(accountId, "invoices", { status: "open", customer: customerId });
 
 /** Product names by id. With `ids`, only those (100 at a time); without, every product in the account. */
