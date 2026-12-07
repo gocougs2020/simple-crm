@@ -221,7 +221,7 @@ export const uploadInput = z.object({
 export type UploadInput = z.input<typeof uploadInput>;
 
 /** The project item or context entry an upload is for, checked to exist. */
-async function attachedTo(data: z.output<typeof uploadInput>) {
+async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
   const db = await getDb();
   if (data.origin === "project") {
     const [item] = data.projectItemId ? await db.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, data.projectItemId)) : [];
@@ -230,8 +230,10 @@ async function attachedTo(data: z.output<typeof uploadInput>) {
     return { projectItemId: item.id, contextEntryId: null };
   }
   if (data.origin === "context") {
-    const [entry] = data.contextEntryId ? await db.select({ id: schema.contextEntries.id }).from(schema.contextEntries).where(eq(schema.contextEntries.id, data.contextEntryId)) : [];
+    const [entry] = data.contextEntryId ? await db.select({ id: schema.contextEntries.id, createdBy: schema.contextEntries.createdBy }).from(schema.contextEntries).where(eq(schema.contextEntries.id, data.contextEntryId)) : [];
     if (!entry) throw new ActionError("That entry was deleted. Upload the file to another one.");
+    // Attaching changes the entry, so it follows the entry's own rule (updateEntry): its author, or an admin.
+    if (entry.createdBy !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("Only whoever added this entry, or an admin, can attach files to it.");
     await db.update(schema.contextEntries).set({ updatedAt: new Date() }).where(eq(schema.contextEntries.id, entry.id));
     return { projectItemId: null, contextEntryId: entry.id };
   }
@@ -249,7 +251,7 @@ export async function saveUpload(a: Actor, input: UploadInput) {
   const attached = !!data.origin;
   const linked = attached ? { personId: null, organizationId: null, clientId: null, activityId: null } : await uploadLinks(data);
   const folder = attached ? null : await assertFolder(data.folderId);
-  const on = await attachedTo(data);
+  const on = await attachedTo(a, data);
   const userId = actorUserId(a);
   if (!userId) throw new ActionError("Uploads need a teammate behind them.");
   const db = await getDb();

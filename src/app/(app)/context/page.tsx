@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { ContextView } from "@/components/context/context-view";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { contextEntryKinds, type ContextEntryKind } from "@/lib/constants";
+import { requireUser } from "@/lib/auth";
 import { listEntries, listTopics } from "@/lib/context/service";
 
 export const metadata: Metadata = { title: "Context" };
@@ -21,6 +22,8 @@ export default function ContextPage({ searchParams }: PageProps<"/context">) {
 /** `?topic=` is a topic's id or "all"; `kind` and `q` filter the feed; `n` is how many entries are showing (Load more). */
 async function Context({ searchParams }: Pick<PageProps<"/context">, "searchParams">) {
   const sp = await searchParams;
+  // Its own sign-in check: the layout renders alongside the page, not before it.
+  await requireUser();
   const topics = await listTopics();
   const wanted = one(sp.topic);
   const topic = wanted === "all" ? "all" : (topics.find((t) => t.id === wanted)?.id ?? topics[0]?.id ?? "all");
