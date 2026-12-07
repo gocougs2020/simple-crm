@@ -211,10 +211,32 @@ export const uploadInput = z.object({
   activityId: z.uuid().nullable().optional(),
   /** The folder it goes in on the Files page. */
   folderId: z.uuid().nullable().optional(),
-  /** "chat" for an attachment to a team chat message. */
-  origin: z.literal("chat").nullable().optional(),
+  /** "chat" for an attachment to a team chat message; "project" or "context" for one on a project item or context entry. */
+  origin: z.enum(["chat", "project", "context"]).nullable().optional(),
+  /** With origin "project": the item it's attached to. */
+  projectItemId: z.uuid().nullable().optional(),
+  /** With origin "context": the entry it's attached to. */
+  contextEntryId: z.uuid().nullable().optional(),
 });
 export type UploadInput = z.input<typeof uploadInput>;
+
+/** The project item or context entry an upload is for, checked to exist. */
+async function attachedTo(data: z.output<typeof uploadInput>) {
+  const db = await getDb();
+  if (data.origin === "project") {
+    const [item] = data.projectItemId ? await db.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, data.projectItemId)) : [];
+    if (!item) throw new ActionError("That item was deleted. Upload the file to another one.");
+    await db.update(schema.projectItems).set({ updatedAt: new Date() }).where(eq(schema.projectItems.id, item.id));
+    return { projectItemId: item.id, contextEntryId: null };
+  }
+  if (data.origin === "context") {
+    const [entry] = data.contextEntryId ? await db.select({ id: schema.contextEntries.id }).from(schema.contextEntries).where(eq(schema.contextEntries.id, data.contextEntryId)) : [];
+    if (!entry) throw new ActionError("That entry was deleted. Upload the file to another one.");
+    await db.update(schema.contextEntries).set({ updatedAt: new Date() }).where(eq(schema.contextEntries.id, entry.id));
+    return { projectItemId: null, contextEntryId: entry.id };
+  }
+  return { projectItemId: null, contextEntryId: null };
+}
 
 /** Records a file whose bytes were just stored (in Blob, or on disk locally). */
 export async function saveUpload(a: Actor, input: UploadInput) {
@@ -223,9 +245,11 @@ export async function saveUpload(a: Actor, input: UploadInput) {
   const data = uploadInput.parse(input);
   const problem = fileProblem(data.name, data.size, data.contentType);
   if (problem) throw new ActionError(problem);
-  // A chat attachment belongs to the message, not to a record.
-  const linked = data.origin === "chat" ? { personId: null, organizationId: null, clientId: null, activityId: null } : await uploadLinks(data);
-  const folder = data.origin === "chat" ? null : await assertFolder(data.folderId);
+  // A chat, project or context attachment belongs to its message, item or entry, not to a record or a folder.
+  const attached = !!data.origin;
+  const linked = attached ? { personId: null, organizationId: null, clientId: null, activityId: null } : await uploadLinks(data);
+  const folder = attached ? null : await assertFolder(data.folderId);
+  const on = await attachedTo(data);
   const userId = actorUserId(a);
   if (!userId) throw new ActionError("Uploads need a teammate behind them.");
   const db = await getDb();
@@ -240,6 +264,7 @@ export async function saveUpload(a: Actor, input: UploadInput) {
       ...linked,
       folderId: folder?.id ?? null,
       origin: data.origin ?? null,
+      ...on,
       name: cleanFileName(data.name),
       uploadedBy: userId,
     })
