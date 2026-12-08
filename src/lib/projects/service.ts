@@ -245,14 +245,21 @@ async function rankFor(table: typeof projects | typeof projectItems, afterId: st
 
 /**
  * Deletes a project with every item, comment and attachment in it. Its maker
- * or an admin; can't be undone, so the browser and the agent ask first.
+ * (when every item in it is theirs) or an admin; can't be undone, so the browser and the agent ask first.
  */
 export async function deleteProject(a: Actor, id: string) {
   assertCan(a, "records:write");
   const p = await getProject(id);
   if (p.createdBy !== actorUserId(a) && !can(a, "workspace:admin")) throw new ForbiddenError("Only whoever made this project, or an admin, can delete it.");
   const db = await getDb();
-  const itemIds = (await db.select({ id: projectItems.id }).from(projectItems).where(eq(projectItems.projectId, p.id))).map((r) => r.id);
+  const items = await db.select({ id: projectItems.id, createdBy: projectItems.createdBy }).from(projectItems).where(eq(projectItems.projectId, p.id));
+  // Deleting a project deletes its items, so it takes what deleting each item takes (deleteItem): otherwise moving a
+  // teammate's item into your own project and deleting that would get around it.
+  const me = actorUserId(a);
+  if (!can(a, "activities:moderate") && items.some((i) => i.createdBy !== me)) {
+    throw new ForbiddenError("This project has items teammates added. Move them to another project first, or ask an admin to delete it.");
+  }
+  const itemIds = items.map((i) => i.id);
   await deleteFilesOf(itemIds);
   await db.delete(projects).where(eq(projects.id, p.id));
   await recordEvent({ entityType: "project", entityId: p.id, action: "deleted", data: { name: p.name, items: itemIds.length }, ...stamp(a) });
