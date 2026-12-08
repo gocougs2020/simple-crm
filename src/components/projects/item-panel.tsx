@@ -391,6 +391,8 @@ function Thread({ item }: { item: ItemDetail }) {
 /** A history entry as a sentence after the teammate's name, or null for ones not worth showing. */
 function describe(h: ItemHistory, member: (id: string | null) => { name: string } | undefined): string | null {
   if (h.action === "created") return "added this";
+  if (h.action === "file_added") return `attached ${String(h.data.name ?? "a file")}`;
+  if (h.action === "file_deleted") return `removed ${String(h.data.name ?? "a file")}`;
   if (h.action !== "updated") return null;
   const changes = (h.data.changes ?? []) as { field: string; to: unknown; fromLabel?: string | null; toLabel?: string | null }[];
   const parts = changes.map((c) => {

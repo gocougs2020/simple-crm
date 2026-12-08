@@ -614,6 +614,7 @@ function EntryDialog({ entry, topics, onClose }: { entry: EntryRow; topics: Topi
   const [draft, setDraft] = useState<Draft | null>(null);
   const [topicId, setTopicId] = useState(entry.topicId);
   const [pending, start] = useTransition();
+  const loadedDay = useRef("");
   // The transcript isn't in the list: load the entry in full first.
   useEffect(() => {
     let live = true;
@@ -621,6 +622,7 @@ function EntryDialog({ entry, topics, onClose }: { entry: EntryRow; topics: Topi
       if (!live) return;
       if (!r.ok) return void toast.error(r.error);
       const d = r.data;
+      loadedDay.current = new Date(d.occurredAt).toLocaleDateString("en-CA");
       setDraft({ kind: d.kind, title: d.title ?? "", body: d.body ?? "", url: d.url ?? "", transcript: d.transcript ?? "", day: new Date(d.occurredAt).toLocaleDateString("en-CA") });
     });
     return () => {
@@ -630,7 +632,9 @@ function EntryDialog({ entry, topics, onClose }: { entry: EntryRow; topics: Topi
   const save = () =>
     draft &&
     start(async () => {
-      const r = await updateEntry(entry.id, { topicId, kind: draft.kind, title: draft.title || null, body: draft.body || null, url: draft.url || null, transcript: draft.transcript || null, occurredAt: new Date(`${draft.day}T12:00:00`).toISOString() });
+      // The date only moves when it was changed: an entry keeps its time of day otherwise.
+      const moved = draft.day !== loadedDay.current;
+      const r = await updateEntry(entry.id, { topicId, kind: draft.kind, title: draft.title || null, body: draft.body || null, url: draft.url || null, transcript: draft.transcript || null, ...(moved ? { occurredAt: new Date(`${draft.day}T12:00:00`).toISOString() } : {}) });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Entry saved");
       onClose();

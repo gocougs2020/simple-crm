@@ -180,7 +180,17 @@ export async function deleteFile(a: Actor, fileId: string) {
   const records = (await recordsFor([f.id])).get(f.id) ?? [];
   await db.update(files).set({ deletedAt: new Date(), publicToken: null }).where(eq(files.id, f.id));
   await removeStoredBytes([f.url]);
-  await recordEvents(records.map((r) => ({ entityType: r.entity, entityId: r.id, action: "file_deleted", data: { name: f.name }, ...stamp(a) })));
+  await recordEvents([
+    ...records.map((r) => ({ entityType: r.entity, entityId: r.id, action: "file_deleted", data: { name: f.name }, ...stamp(a) })),
+    ...attachmentEvents(f, "file_deleted", { name: f.name, fileId: f.id }, a),
+  ]);
+}
+
+/** The history entry on the project item or context entry a file is attached to, if any. */
+function attachmentEvents(on: { projectItemId: string | null; contextEntryId: string | null }, action: "file_added" | "file_deleted", data: { name: string; fileId: string }, a: Actor) {
+  if (on.projectItemId) return [{ entityType: "project_item" as const, entityId: on.projectItemId, action, data, ...stamp(a) }];
+  if (on.contextEntryId) return [{ entityType: "context_entry" as const, entityId: on.contextEntryId, action, data, ...stamp(a) }];
+  return [];
 }
 
 /** Deletes the bytes behind removed files from Vercel Blob, unless a file still in the CRM uses them. Local development files stay on disk. */
@@ -274,6 +284,8 @@ export async function saveUpload(a: Actor, input: UploadInput) {
     .returning({ id: files.id });
   if (!row) throw new ActionError("That upload was already added. Upload the file again.");
   await touch(linked);
+  // A project item's or context entry's history says what was attached, which also refreshes pages that have it open.
+  await recordEvents(attachmentEvents(on, "file_added", { name: cleanFileName(data.name), fileId: row.id }, a));
   describeSoon(row.id);
   return row;
 }

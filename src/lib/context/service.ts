@@ -77,7 +77,8 @@ export const entryFilter = z.object({
   q: z.string().trim().max(200).optional(),
   since: z.date().optional(),
   until: z.date().optional(),
-  limit: z.number().int().min(1).max(500).optional(),
+  /** Up to 500 a page, plus one to tell whether there are more. */
+  limit: z.number().int().min(1).max(501).optional(),
   /** Entries before this one, for the next page (newest first). */
   beforeId: z.uuid().optional(),
 });
