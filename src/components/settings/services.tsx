@@ -115,9 +115,10 @@ function ProductDialog({ product, onClose }: { product: ProductRow | null; onClo
       toast.success(to ? `${r.data.name} archived. It's under Show archived if you need it back.` : `${r.data.name} restored`);
       onClose();
     });
+  // A product with a saved row (a description, or only that it's archived) is saved under its current name, so a rename moves the row.
   const save = (text: string) =>
     start(async () => {
-      const r = await saveProductDescription(product?.description ? product.name : null, { name, description: text });
+      const r = await saveProductDescription(product && (product.description || product.archived) ? product.name : null, { name, description: text });
       if (!r.ok) return void toast.error(r.error);
       toast.success(text.trim() ? `${r.data.name} described` : `${r.data.name}'s description removed`);
       onClose();

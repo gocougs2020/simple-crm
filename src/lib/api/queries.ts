@@ -566,11 +566,16 @@ export async function listServices() {
   const describe = productDescriber(described);
   const isArchived = productArchiver(described);
   const names = new Map<string, string>();
-  for (const u of usage) names.set(productKey(u.name), u.name);
+  // Names that differ only in case are one product: its clients are counted together.
+  const clients = new Map<string, number>();
+  for (const u of usage) {
+    if (!names.has(productKey(u.name))) names.set(productKey(u.name), u.name);
+    clients.set(productKey(u.name), (clients.get(productKey(u.name)) ?? 0) + u.clients);
+  }
   for (const d of described) if (!names.has(productKey(d.name))) names.set(productKey(d.name), d.name);
   return [...names.values()]
     .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, description: describe(name), clients: usage.find((u) => productKey(u.name) === productKey(name))?.clients ?? 0, archived: isArchived(name) }));
+    .map((name) => ({ name, description: describe(name), clients: clients.get(productKey(name)) ?? 0, archived: isArchived(name) }));
 }
 
 export const toUser = (u: typeof users.$inferSelect) => ({ id: u.id, name: u.name, email: u.email, role: u.role, title: u.title, active: !u.deactivatedAt && !!u.passwordHash });

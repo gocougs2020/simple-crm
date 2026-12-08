@@ -22,7 +22,11 @@ async function Services() {
   const [described, usage] = await Promise.all([listProductDescriptions(), stripeProductUsage()]);
   // Every product Stripe has and every one described, once each: a description can be written before the product exists in Stripe.
   const byKey = new Map<string, ProductRow>();
-  for (const u of usage) byKey.set(productKey(u.name), { name: u.name, description: null, clients: u.clients, inStripe: true, archived: false });
+  // Stripe can carry one product under names that differ only in case: count their clients together.
+  for (const u of usage) {
+    const seen = byKey.get(productKey(u.name));
+    byKey.set(productKey(u.name), seen ? { ...seen, clients: seen.clients + u.clients } : { name: u.name, description: null, clients: u.clients, inStripe: true, archived: false });
+  }
   for (const d of described) {
     const seen = byKey.get(productKey(d.name));
     const description = d.description.trim() || null;
