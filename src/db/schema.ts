@@ -20,7 +20,12 @@ import type {
   MentionEmailKind,
   EmailForwardStatus,
   EntityType,
+  ContextEntryKind,
+  HistoryEntityType,
   NotificationKind,
+  ProjectItemKind,
+  ProjectItemPriority,
+  ProjectItemStatus,
   UserRole,
 } from "@/lib/constants";
 import type { BillingStatus } from "@/lib/stripe/rules";
@@ -992,7 +997,8 @@ export const events = pgTable(
   "events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    entityType: text("entity_type").$type<EntityType>().notNull(),
+    /** A record, or a project, project item, context topic or context entry (their history lives here too). */
+    entityType: text("entity_type").$type<HistoryEntityType>().notNull(),
     entityId: uuid("entity_id").notNull(),
     /** e.g. "created", "updated", "stage_changed", "category_changed", "service_added", "file_deleted". */
     action: text("action").notNull(),
@@ -1024,8 +1030,12 @@ export const files = pgTable(
     activityId: uuid("activity_id").references(() => activities.id, { onDelete: "set null" }),
     /** The folder it's in on the Files page. Null is the top level. */
     folderId: uuid("folder_id").references((): AnyPgColumn => fileFolders.id, { onDelete: "set null" }),
-    /** Where it was uploaded: "chat" for a team chat attachment, null for everything else. */
-    origin: text("origin").$type<"chat">(),
+    /** Where it was uploaded: "chat" for a team chat attachment, "project" or "context" for one on a project item or context entry, null for everything else. */
+    origin: text("origin").$type<"chat" | "project" | "context">(),
+    /** The project item it's attached to (Projects page). */
+    projectItemId: uuid("project_item_id").references((): AnyPgColumn => projectItems.id, { onDelete: "set null" }),
+    /** The context entry it's attached to (Context page). */
+    contextEntryId: uuid("context_entry_id").references((): AnyPgColumn => contextEntries.id, { onDelete: "set null" }),
     /** The team chat message it was posted with. */
     chatMessageId: uuid("chat_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     /** Set while the file is public: anyone with /share/<token> can open it. Making it internal again clears it, so old links stop working. */
@@ -1066,6 +1076,8 @@ export const files = pgTable(
     index("files_activity_idx").on(t.activityId),
     index("files_folder_idx").on(t.folderId),
     index("files_chat_message_idx").on(t.chatMessageId),
+    index("files_project_item_idx").on(t.projectItemId),
+    index("files_context_entry_idx").on(t.contextEntryId),
     uniqueIndex("files_public_token_idx").on(t.publicToken),
     /** One row per stored file, so removing a row can never delete bytes another row still uses. */
     uniqueIndex("files_url_idx").on(t.url),
@@ -2039,4 +2051,137 @@ export const textMessages = pgTable(
     uniqueIndex("text_messages_campaign_person_idx").on(t.campaignId, t.personId),
     index("text_messages_person_idx").on(t.personId, t.createdAt),
   ],
+);
+
+// ─── Projects ──────────────────────────────────────────────────────────────
+
+/**
+ * Projects on the Projects page: the folders the team's work is kept in
+ * (a product, a report series, a bug queue). Each holds items, like a note
+ * holds a checklist. Ordered by `rank` (src/lib/rank.ts).
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description"),
+    /** One emoji shown beside the name, or null for a folder icon. */
+    emoji: text("emoji"),
+    rank: text("rank").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt().$onUpdate(() => new Date()),
+  },
+  (t) => [index("projects_rank_idx").on(t.rank)],
+);
+
+/**
+ * One piece of work in a project: a task, feature, bug or report. It moves
+ * through the same stages whatever its kind (src/lib/constants.ts), can be
+ * assigned to one teammate, carries a rich-text description, links and
+ * attachments (`files.project_item_id`), and a comment thread.
+ */
+export const projectItems = pgTable(
+  "project_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    /** Sanitized rich-text HTML, like a note's body. */
+    body: text("body"),
+    kind: text("kind").$type<ProjectItemKind>().notNull().default("task"),
+    status: text("status").$type<ProjectItemStatus>().notNull().default("todo"),
+    priority: text("priority").$type<ProjectItemPriority>().notNull().default("none"),
+    assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    /** YYYY-MM-DD, no time. */
+    dueOn: date("due_on"),
+    /** Web addresses kept with it: a pull request, a design, a doc. */
+    links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
+    /** Its place in its project's list (src/lib/rank.ts). */
+    rank: text("rank").notNull(),
+    /** When it last moved to Done; cleared when it leaves Done. */
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id),
+    /** The key it was created through (a personal key, a connected app, the agent). */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt().$onUpdate(() => new Date()),
+  },
+  (t) => [index("project_items_project_idx").on(t.projectId, t.rank), index("project_items_assignee_idx").on(t.assigneeId, t.status), index("project_items_updated_idx").on(t.updatedAt)],
+);
+
+/** Comments on a project item, oldest first. Mentions notify the teammates they name. */
+export const projectComments = pgTable(
+  "project_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => projectItems.id, { onDelete: "cascade" }),
+    /** Sanitized rich-text HTML. */
+    body: text("body").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+  },
+  (t) => [index("project_comments_item_idx").on(t.itemId, t.createdAt)],
+);
+
+// ─── Context ───────────────────────────────────────────────────────────────
+
+/**
+ * Topics on the Context page: one per thing the team keeps context about
+ * (a product, a codebase, the website). Entries in a topic are what an AI
+ * tool reads to catch up on it, through the API and MCP.
+ */
+export const contextTopics = pgTable(
+  "context_topics",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    /** What the topic is and where it lives (a repository, a site): read first by anything catching up on it. */
+    description: text("description"),
+    emoji: text("emoji"),
+    rank: text("rank").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt().$onUpdate(() => new Date()),
+  },
+  (t) => [index("context_topics_rank_idx").on(t.rank)],
+);
+
+/**
+ * One thing added to a topic: an update, a note, a link, a video, a
+ * transcript or files (`files.context_entry_id`). `body` is rich text;
+ * `transcript` is long plain text kept apart, so lists stay light.
+ */
+export const contextEntries = pgTable(
+  "context_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    topicId: uuid("topic_id")
+      .notNull()
+      .references(() => contextTopics.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ContextEntryKind>().notNull().default("update"),
+    title: text("title"),
+    /** Sanitized rich-text HTML. */
+    body: text("body"),
+    /** A web address: the link, or where the video or transcript lives. */
+    url: text("url"),
+    /** Pasted text: a meeting transcript, a changelog, a log. Plain text, up to 200,000 characters. */
+    transcript: text("transcript"),
+    /** When what it describes happened (a meeting's date, a release). Defaults to when it was added. */
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("created_by").references(() => users.id),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt().$onUpdate(() => new Date()),
+  },
+  (t) => [index("context_entries_topic_idx").on(t.topicId, t.occurredAt)],
 );

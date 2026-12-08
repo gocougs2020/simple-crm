@@ -1,7 +1,7 @@
-import type { EntityType } from "@/lib/constants";
+import type { HistoryEntityType } from "@/lib/constants";
 
 /** One history entry, as the service layer describes it. */
-export type EventInput = { entityType: EntityType; entityId: string; action: string; data?: Record<string, unknown>; userId: string | null; apiKeyId?: string | null };
+export type EventInput = { entityType: HistoryEntityType; entityId: string; action: string; data?: Record<string, unknown>; userId: string | null; apiKeyId?: string | null };
 
 /** The row a history entry is written as: one place, so `recordEvent` and `recordEvents` write the same thing. */
 export const eventRow = (input: EventInput) => ({ ...input, data: input.data ?? {} });

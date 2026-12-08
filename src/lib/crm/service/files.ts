@@ -180,7 +180,17 @@ export async function deleteFile(a: Actor, fileId: string) {
   const records = (await recordsFor([f.id])).get(f.id) ?? [];
   await db.update(files).set({ deletedAt: new Date(), publicToken: null }).where(eq(files.id, f.id));
   await removeStoredBytes([f.url]);
-  await recordEvents(records.map((r) => ({ entityType: r.entity, entityId: r.id, action: "file_deleted", data: { name: f.name }, ...stamp(a) })));
+  await recordEvents([
+    ...records.map((r) => ({ entityType: r.entity, entityId: r.id, action: "file_deleted", data: { name: f.name }, ...stamp(a) })),
+    ...attachmentEvents(f, "file_deleted", { name: f.name, fileId: f.id }, a),
+  ]);
+}
+
+/** The history entry on the project item or context entry a file is attached to, if any. */
+function attachmentEvents(on: { projectItemId: string | null; contextEntryId: string | null }, action: "file_added" | "file_deleted", data: { name: string; fileId: string }, a: Actor) {
+  if (on.projectItemId) return [{ entityType: "project_item" as const, entityId: on.projectItemId, action, data, ...stamp(a) }];
+  if (on.contextEntryId) return [{ entityType: "context_entry" as const, entityId: on.contextEntryId, action, data, ...stamp(a) }];
+  return [];
 }
 
 /** Deletes the bytes behind removed files from Vercel Blob, unless a file still in the CRM uses them. Local development files stay on disk. */
@@ -211,10 +221,34 @@ export const uploadInput = z.object({
   activityId: z.uuid().nullable().optional(),
   /** The folder it goes in on the Files page. */
   folderId: z.uuid().nullable().optional(),
-  /** "chat" for an attachment to a team chat message. */
-  origin: z.literal("chat").nullable().optional(),
+  /** "chat" for an attachment to a team chat message; "project" or "context" for one on a project item or context entry. */
+  origin: z.enum(["chat", "project", "context"]).nullable().optional(),
+  /** With origin "project": the item it's attached to. */
+  projectItemId: z.uuid().nullable().optional(),
+  /** With origin "context": the entry it's attached to. */
+  contextEntryId: z.uuid().nullable().optional(),
 });
 export type UploadInput = z.input<typeof uploadInput>;
+
+/** The project item or context entry an upload is for, checked to exist. */
+async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
+  const db = await getDb();
+  if (data.origin === "project") {
+    const [item] = data.projectItemId ? await db.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, data.projectItemId)) : [];
+    if (!item) throw new ActionError("That item was deleted. Upload the file to another one.");
+    await db.update(schema.projectItems).set({ updatedAt: new Date() }).where(eq(schema.projectItems.id, item.id));
+    return { projectItemId: item.id, contextEntryId: null };
+  }
+  if (data.origin === "context") {
+    const [entry] = data.contextEntryId ? await db.select({ id: schema.contextEntries.id, createdBy: schema.contextEntries.createdBy }).from(schema.contextEntries).where(eq(schema.contextEntries.id, data.contextEntryId)) : [];
+    if (!entry) throw new ActionError("That entry was deleted. Upload the file to another one.");
+    // Attaching changes the entry, so it follows the entry's own rule (updateEntry): its author, or an admin.
+    if (entry.createdBy !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("Only whoever added this entry, or an admin, can attach files to it.");
+    await db.update(schema.contextEntries).set({ updatedAt: new Date() }).where(eq(schema.contextEntries.id, entry.id));
+    return { projectItemId: null, contextEntryId: entry.id };
+  }
+  return { projectItemId: null, contextEntryId: null };
+}
 
 /** Records a file whose bytes were just stored (in Blob, or on disk locally). */
 export async function saveUpload(a: Actor, input: UploadInput) {
@@ -223,9 +257,11 @@ export async function saveUpload(a: Actor, input: UploadInput) {
   const data = uploadInput.parse(input);
   const problem = fileProblem(data.name, data.size, data.contentType);
   if (problem) throw new ActionError(problem);
-  // A chat attachment belongs to the message, not to a record.
-  const linked = data.origin === "chat" ? { personId: null, organizationId: null, clientId: null, activityId: null } : await uploadLinks(data);
-  const folder = data.origin === "chat" ? null : await assertFolder(data.folderId);
+  // A chat, project or context attachment belongs to its message, item or entry, not to a record or a folder.
+  const attached = !!data.origin;
+  const linked = attached ? { personId: null, organizationId: null, clientId: null, activityId: null } : await uploadLinks(data);
+  const folder = attached ? null : await assertFolder(data.folderId);
+  const on = await attachedTo(a, data);
   const userId = actorUserId(a);
   if (!userId) throw new ActionError("Uploads need a teammate behind them.");
   const db = await getDb();
@@ -240,6 +276,7 @@ export async function saveUpload(a: Actor, input: UploadInput) {
       ...linked,
       folderId: folder?.id ?? null,
       origin: data.origin ?? null,
+      ...on,
       name: cleanFileName(data.name),
       uploadedBy: userId,
     })
@@ -247,6 +284,8 @@ export async function saveUpload(a: Actor, input: UploadInput) {
     .returning({ id: files.id });
   if (!row) throw new ActionError("That upload was already added. Upload the file again.");
   await touch(linked);
+  // A project item's or context entry's history says what was attached, which also refreshes pages that have it open.
+  await recordEvents(attachmentEvents(on, "file_added", { name: cleanFileName(data.name), fileId: row.id }, a));
   describeSoon(row.id);
   return row;
 }

@@ -63,8 +63,11 @@ export function inRecordView(entity: EntityType, id: string) {
 /** Every file in the CRM, except chat uploads nobody posted. */
 const anywhere = sql`(${files.origin} is distinct from 'chat' or ${files.chatMessageId} is not null)`;
 
-/** A general file: not on any record and not a chat attachment, unless someone put it in a folder (a folder keeps whatever is put in it). */
-const general = sql`((not ${onAnyRecord} and ${files.origin} is distinct from 'chat') or ${files.folderId} is not null)`;
+/**
+ * A general file: not on any record and not attached somewhere else (a chat message, a project item, a context entry),
+ * unless someone put it in a folder (a folder keeps whatever is put in it).
+ */
+const general = sql`((not ${onAnyRecord} and ${files.origin} is null) or ${files.folderId} is not null)`;
 
 const fileColumns = {
   id: files.id,

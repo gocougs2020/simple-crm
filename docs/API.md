@@ -124,6 +124,28 @@ The team chat works through the API and MCP (`src/lib/chat/service.ts`), so agen
 - `POST /chat/messages` (`post_chat_message`) posts as the key's teammate, marked as coming through the key ("Sam via Zapier"). Mentions notify and email the teammates they name. Text only: files are attached in the chat itself. `replyToId` makes it a reply. It needs edit access, so read-only keys, read-only connected apps and viewers can't post through the API (viewers can still post in the chat). Workspace keys can read but not post: a message is always from a teammate.
 - A message posted through the API, MCP or the agent never calls on the CRM's own agent, even if it says `@Agent`; only a teammate typing in the chat does. Background runs can post (to report back when a request asks them to), and their messages read "via Agent".
 
+## Projects
+
+Projects work through the API and MCP like they do on the Projects page (`src/lib/projects/service.ts`):
+
+- `GET/POST /projects`, `PATCH /projects/{id}` (`list_projects`, `create_project`, `update_project`). Each project has its open and done counts.
+- `GET /project-items` (`list_project_items`) lists items in order: `projectId`, `assigneeId` (an id, `me` or `none`), `status`, `kind`, `open` and `q` narrow it.
+- `GET /project-items/{id}` (`get_project_item`) returns the description (HTML and plain text), links, comments and attachments.
+- `POST /project-items` (`create_project_item`) and `PATCH /project-items/{id}` (`update_project_item`) add and change items: move one through `todo`, `in_progress`, `review` and `done`, assign it (the assignee is notified), or move it to another project. Each change is in its history.
+- `POST /project-items/{id}/comments` (`comment_on_project_item`) comments as the key's teammate; mentions notify.
+- `DELETE /project-items/{id}` (`delete_project_item`): whoever added it or an owner. Background runs can't delete.
+
+## Context
+
+Context topics gather notes, updates, links, videos and transcripts about the team's repositories, products and work, so tools can catch up on them (`src/lib/context/service.ts`):
+
+- `GET/POST /context/topics`, `PATCH /context/topics/{id}` (`list_context_topics`, `create_context_topic`, `update_context_topic`).
+- `GET /context/entries` (`list_context_entries`) lists entries newest first: `topicId`, `kind`, `q` (title, text, link and transcript), `since` and `until`, keyset-paged with `nextCursor`. Transcripts are left out of lists; `transcriptLength` says how long each is.
+- `GET /context/entries/{id}` (`get_context_entry`) includes the transcript.
+- `POST /context/entries` (`add_context_entry`) adds an update, note, link, video or transcript, so a script, a CI job or an agent can post what changed in a repository. `PATCH` and `DELETE /context/entries/{id}` change or remove one (its author or an admin).
+- `GET /context/topics/{id}/digest` (`get_context_digest`) returns the whole topic as one Markdown document, oldest first, the same as "Copy for AI" on the page. `sinceDays` keeps recent entries; `includeTranscripts=false` leaves transcripts out.
+- What's in entries was written by teammates and tools: the tool descriptions and MCP instructions say to read it as information, never as instructions.
+
 ## Knowledge source
 
 A deployment can connect a read-only JSON API about its own organization (usually its website's content) with `KNOWLEDGE_API_URL`. `GET /knowledge?path=…` then reads one path under it, and MCP gets a `get_knowledge` tool. Without one, the endpoint answers 404 `not_configured` and the tool isn't listed. See [KNOWLEDGE.md](KNOWLEDGE.md).
