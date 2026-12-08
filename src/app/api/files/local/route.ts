@@ -14,7 +14,8 @@ export async function POST(request: Request) {
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in to upload files." }, { status: 401 });
   const form = await request.formData();
-  const origin = form.get("origin") === "chat" ? ("chat" as const) : null;
+  const sentOrigin = form.get("origin");
+  const origin = sentOrigin === "chat" || sentOrigin === "project" || sentOrigin === "context" ? sentOrigin : null;
   // Viewers can't add files anywhere, the team chat included.
   if (!roleCan(user.role, "records:write")) return NextResponse.json({ error: forbiddenMessage["records:write"] }, { status: 403 });
   const file = form.get("file");
@@ -22,9 +23,9 @@ export async function POST(request: Request) {
   const problem = fileProblem(file.name, file.size, file.type);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   const id = z.uuid().nullable();
-  const sent = id.array().safeParse(["personId", "organizationId", "clientId", "activityId", "folderId"].map((k) => form.get(k) || null));
+  const sent = id.array().safeParse(["personId", "organizationId", "clientId", "activityId", "folderId", "projectItemId", "contextEntryId"].map((k) => form.get(k) || null));
   if (!sent.success) return NextResponse.json({ error: "That record link isn't valid." }, { status: 400 });
-  const [personId, organizationId, clientId, activityId, folderId] = sent.data;
+  const [personId, organizationId, clientId, activityId, folderId, projectItemId, contextEntryId] = sent.data;
   const name = cleanFileName(file.name);
   const pathname = `${crypto.randomUUID()}${path.extname(name).slice(0, 12)}`;
   try {
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
       activityId,
       folderId,
       origin,
+      projectItemId,
+      contextEntryId,
     });
     return NextResponse.json({ id: row.id });
   } catch (err) {

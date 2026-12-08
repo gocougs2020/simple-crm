@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import * as runs from "@/lib/agent/runs";
@@ -29,6 +30,9 @@ import { getWorkspace } from "@/lib/workspace";
 import type { OperationId, Operations } from "./operations";
 import * as q from "./queries";
 import type { InputOf } from "./spec";
+import * as work from "./work";
+import * as projectService from "@/lib/projects/service";
+import * as contextService from "@/lib/context/service";
 
 /**
  * What each operation does. Writes go through the same service functions as
@@ -403,6 +407,75 @@ export const handlers: { [K in OperationId]: Handler<Operations[K]> } = {
     await fileService.deleteFolder(a, params.id, query.contents === "move" ? { contents: "move", to: query.moveTo ?? null } : { contents: "delete" });
     return deleted(params.id);
   },
+
+  // Projects
+  listProjects: async (_a, _input, ctx) => work.projectList(ctx),
+  async createProject(a, { body }, ctx) {
+    const row = await projectService.createProject(a, body);
+    return work.projectById(row.id, ctx);
+  },
+  async updateProject(a, { params, body }, ctx) {
+    await projectService.updateProject(a, params.id, body);
+    return work.projectById(params.id, ctx);
+  },
+  listProjectItems: async (a, { query }, ctx) => work.itemList(await projectService.listItems(a, { ...query, limit: query.limit ?? 200 }), ctx),
+  getProjectItem: async (_a, { params }, ctx) => work.itemDetail(params.id, ctx),
+  async createProjectItem(a, { body }, ctx) {
+    const row = await projectService.createItem(a, body);
+    return work.itemDetail(row.id, ctx);
+  },
+  async updateProjectItem(a, { params, body }, ctx) {
+    await projectService.updateItem(a, params.id, body);
+    return work.itemDetail(params.id, ctx);
+  },
+  async commentOnProjectItem(a, { params, body }, ctx) {
+    await projectService.addComment(a, params.id, body);
+    return work.itemDetail(params.id, ctx);
+  },
+  async deleteProjectItem(a, { params }) {
+    await projectService.deleteItem(a, params.id);
+    return deleted(params.id);
+  },
+
+  // Context
+  listContextTopics: async (_a, _input, ctx) => work.topicList(ctx),
+  async createContextTopic(a, { body }, ctx) {
+    const row = await contextService.createTopic(a, body);
+    return work.topicById(row.id, ctx);
+  },
+  async updateContextTopic(a, { params, body }, ctx) {
+    await contextService.updateTopic(a, params.id, body);
+    return work.topicById(params.id, ctx);
+  },
+  async listContextEntries(_a, { query }, ctx) {
+    const limit = query.limit ?? 50;
+    const rows = await contextService.listEntries({
+      topicId: query.topicId,
+      kind: query.kind,
+      q: query.q,
+      since: query.since ? new Date(query.since) : undefined,
+      until: query.until ? new Date(query.until) : undefined,
+      beforeId: query.cursor ? z.uuid().parse(query.cursor) : undefined,
+      limit: limit + 1,
+    });
+    const page = rows.slice(0, limit);
+    return { data: await work.entryList(page, ctx), nextCursor: rows.length > limit ? page[page.length - 1].id : null };
+  },
+  getContextEntry: async (_a, { params }, ctx) => work.entryDetail(params.id, ctx),
+  async addContextEntry(a, { body }, ctx) {
+    const row = await contextService.addEntry(a, body);
+    return work.entryDetail(row.id, ctx);
+  },
+  async updateContextEntry(a, { params, body }, ctx) {
+    await contextService.updateEntry(a, params.id, body);
+    return work.entryDetail(params.id, ctx);
+  },
+  async deleteContextEntry(a, { params }) {
+    await contextService.deleteEntry(a, params.id);
+    return deleted(params.id);
+  },
+  getContextDigest: (_a, { params, query }) =>
+    contextService.digest(params.id, { since: query.sinceDays ? new Date(Date.now() - query.sinceDays * 86_400_000) : null, includeTranscripts: query.includeTranscripts ?? true }),
 
   // Knowledge
   getKnowledge: (_a, { query }) => fetchKnowledge(query.path ?? "/"),

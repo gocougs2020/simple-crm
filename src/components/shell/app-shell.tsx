@@ -15,6 +15,8 @@ import {
   EnvelopeIcon,
   CreditCardIcon,
   FolderIcon,
+  RectangleStackIcon,
+  BookOpenIcon,
   HomeIcon,
   MagnifyingGlassIcon,
   PlusIcon,
@@ -78,6 +80,8 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
     { href: "/organizations", label: "Organizations", icon: BuildingOffice2Icon },
     { href: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
     { href: "/files", label: "Files", icon: FolderIcon },
+    { href: "/projects", label: "Projects", icon: RectangleStackIcon },
+    { href: "/context", label: "Context", icon: BookOpenIcon },
     // Invoices and payments from Stripe, only when an account is connected.
     ...(services.stripe ? [{ href: "/billing", label: "Billing", icon: CreditCardIcon }] : []),
     {

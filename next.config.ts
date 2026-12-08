@@ -28,8 +28,8 @@ const contentSecurityPolicy = [
   // The Voice SDK's ringing and keypad tones come from sdk.twilio.com.
   `media-src 'self' blob: data:${calling ? " https://sdk.twilio.com" : ""}`,
   "worker-src 'self' blob:",
-  // The email preview renders in a sandboxed srcdoc iframe.
-  `frame-src 'self'${toolbar}`,
+  // The email preview renders in a sandboxed srcdoc iframe. Videos on the Context page play from YouTube (no-cookie), Loom and Vimeo (src/lib/context/rules.ts).
+  `frame-src 'self' https://www.youtube-nocookie.com https://www.loom.com https://player.vimeo.com${toolbar}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

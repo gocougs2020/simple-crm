@@ -247,7 +247,16 @@ function MessageList({ messages, team, viewerId, highlight, onReply }: { message
                 <span className="h-px flex-1 bg-line" />
               </li>
             ) : null}
-            <Message message={m} grouped={grouped} team={team} mine={m.userId === viewerId && !m.via} mentionsMe={m.mentions.includes(viewerId)} highlight={highlight === m.id} onReply={() => onReply(m)} />
+            <Message
+              message={m}
+              grouped={grouped}
+              team={team}
+              mine={m.userId === viewerId && !m.via}
+              own={m.userId === viewerId && !m.via?.agent}
+              mentionsMe={m.mentions.includes(viewerId)}
+              highlight={highlight === m.id}
+              onReply={() => onReply(m)}
+            />
           </Fragment>
         );
       })}
@@ -255,11 +264,18 @@ function MessageList({ messages, team, viewerId, highlight, onReply }: { message
   );
 }
 
+/**
+ * One message, laid out like a phone's messages app: the viewer's own (typed
+ * here or posted through their key) sit on the right in an accent bubble with
+ * no name; everyone else's sit on the left, with their avatar and name over
+ * the first of a run. The agent's answers read as the agent's, on the left.
+ */
 function Message({
   message: m,
   grouped,
   team,
   mine,
+  own,
   mentionsMe,
   highlight,
   onReply,
@@ -267,7 +283,10 @@ function Message({
   message: ChatMessage;
   grouped: boolean;
   team: TeamMember[];
+  /** Typed here by the viewer: they can edit it. */
   mine: boolean;
+  /** From the viewer (typed here or through their key or app): shown on the right. */
+  own: boolean;
   mentionsMe: boolean;
   highlight: boolean;
   onReply: () => void;
@@ -286,18 +305,22 @@ function Message({
   const segments = useMemo(() => chatSegments(m.body, team, agentNames), [m.body, team]);
   const pictures = m.files.filter((f) => /^image\/(png|jpe?g|gif|webp|avif)$/i.test(f.contentType));
   const others = m.files.filter((f) => !pictures.includes(f));
+  // Links and the agent's name need to stay readable on the accent bubble.
+  const linkClass = own ? "text-accent-foreground underline underline-offset-2 hover:opacity-80" : "text-accent underline underline-offset-2 hover:text-accent-hover";
 
   return (
     <li
       id={`m-${m.id}`}
       className={clsx(
-        "group relative -mx-2 flex gap-3 rounded-lg px-2 transition-colors hover:bg-sunken/60",
+        "group relative -mx-2 flex gap-3 rounded-lg px-2 transition-colors",
+        own && "flex-row-reverse",
         grouped ? "py-0.5" : "mt-2 pt-1.5 pb-0.5",
-        mentionsMe && "bg-warning-surface/60 shadow-[inset_2px_0_0_var(--warning)]",
+        mentionsMe && !own && "bg-warning-surface/60 shadow-[inset_2px_0_0_var(--warning)]",
         highlight && "bg-accent-soft",
       )}
     >
-      <div className="w-8 shrink-0">
+      {/* Your own messages need no avatar: the side says who sent them. */}
+      <div className={clsx("w-8 shrink-0", own && "hidden")}>
         {grouped ? (
           <time dateTime={new Date(m.createdAt).toISOString()} title={formatFull(m.createdAt, tz)} className="invisible block pt-0.5 text-right text-[10.5px] text-faint tabular-nums group-hover:visible" suppressHydrationWarning>
             {formatTime(m.createdAt, tz).replace(/\s?[AP]M$/, "")}
@@ -310,10 +333,10 @@ function Message({
           <Avatar name={name} size="md" />
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className={clsx("relative flex min-w-0 flex-col", own ? "max-w-[85%] items-end sm:max-w-[75%]" : "max-w-[85%] items-start sm:max-w-[75%]", editing && "w-full")}>
         {!grouped ? (
-          <p className="flex items-baseline gap-2">
-            <span className="text-[13.5px] font-semibold text-primary">{name}</span>
+          <p className={clsx("flex items-baseline gap-2", own && "flex-row-reverse")}>
+            {own ? <span className="sr-only">You</span> : <span className="text-[13.5px] font-semibold text-primary">{name}</span>}
             {byline ? <span className="text-[12px] text-muted">{byline}</span> : null}
             <time dateTime={new Date(m.createdAt).toISOString()} title={formatFull(m.createdAt, tz)} className="text-[11.5px] text-faint" suppressHydrationWarning>
               {formatTime(m.createdAt, tz)}
@@ -336,10 +359,18 @@ function Message({
             }
           />
         ) : m.body ? (
-          <p className="text-[14px] leading-6 break-words whitespace-pre-wrap text-primary">
+          <p
+            title={grouped ? formatFull(m.createdAt, tz) : undefined}
+            className={clsx(
+              "mt-0.5 rounded-2xl px-3 py-1.5 text-[14px] leading-6 break-words whitespace-pre-wrap",
+              own ? "rounded-tr-md bg-accent text-accent-foreground" : "rounded-tl-md bg-sunken text-primary",
+              grouped && (own ? "rounded-tr-2xl" : "rounded-tl-2xl"),
+            )}
+            suppressHydrationWarning
+          >
             {segments.map((s, i) =>
               s.kind === "agent" ? (
-                <span key={i} className="rounded bg-accent-soft px-0.5 font-medium text-accent">
+                <span key={i} className="rounded bg-accent-soft px-0.5 font-medium text-accent-soft-foreground">
                   {s.text}
                 </span>
               ) : s.kind === "mention" ? (
@@ -347,11 +378,11 @@ function Message({
                   {s.text}
                 </Link>
               ) : s.kind === "link" && s.href.startsWith("/") ? (
-                <Link key={i} href={s.href} className="text-accent underline underline-offset-2 hover:text-accent-hover">
+                <Link key={i} href={s.href} className={linkClass}>
                   {s.text}
                 </Link>
               ) : s.kind === "link" ? (
-                <a key={i} href={s.href} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 hover:text-accent-hover">
+                <a key={i} href={s.href} target="_blank" rel="noopener noreferrer" className={linkClass}>
                   {s.text}
                 </a>
               ) : (
@@ -359,14 +390,14 @@ function Message({
               ),
             )}
             {m.editedAt ? (
-              <span className="ml-1 text-[11.5px] text-faint" title={`Edited ${formatFull(m.editedAt, tz)}`} suppressHydrationWarning>
+              <span className={clsx("ml-1 text-[11.5px]", own ? "text-accent-foreground/70" : "text-faint")} title={`Edited ${formatFull(m.editedAt, tz)}`} suppressHydrationWarning>
                 (edited)
               </span>
             ) : null}
           </p>
         ) : null}
         {pictures.length ? (
-          <ul className="mt-1.5 flex flex-wrap gap-2" aria-label="Pictures">
+          <ul className={clsx("mt-1.5 flex flex-wrap gap-2", own && "justify-end")} aria-label="Pictures">
             {pictures.map((f) => (
               <li key={f.id}>
                 <a href={`/api/files/${f.id}`} target="_blank" rel="noopener" className="block overflow-hidden rounded-lg border border-line bg-sunken hover:border-line-strong">
@@ -378,7 +409,7 @@ function Message({
           </ul>
         ) : null}
         {others.length ? (
-          <ul className="mt-1.5 flex flex-wrap gap-2" aria-label="Attachments">
+          <ul className={clsx("mt-1.5 flex flex-wrap gap-2", own && "justify-end")} aria-label="Attachments">
             {others.map((f) => (
               <li key={f.id}>
                 <a href={`/api/files/${f.id}`} target="_blank" rel="noopener" className="flex h-11 max-w-72 items-center gap-2 rounded-lg border border-line bg-surface px-3 hover:border-line-strong">
@@ -399,9 +430,9 @@ function Message({
             </StatusBadge>
           </p>
         ) : null}
-      </div>
       {!editing ? (
-        <div className="absolute -top-3 right-2 hidden items-center rounded-md border border-line bg-surface shadow-sm group-focus-within:flex group-hover:flex [&>button:first-child]:rounded-l-md [&>button:last-child]:rounded-r-md">
+        // Sits on the bubble's top corner, so it stays beside the message whichever side it's on.
+        <div className="absolute -top-3 right-0 hidden items-center rounded-md border border-line bg-surface shadow-sm group-focus-within:flex group-hover:flex [&>button:first-child]:rounded-l-md [&>button:last-child]:rounded-r-md">
           <button type="button" onClick={onReply} className="p-1.5 text-faint hover:bg-sunken hover:text-primary" aria-label="Reply">
             <ArrowUturnLeftIcon className="size-4" />
           </button>
@@ -430,6 +461,7 @@ function Message({
           ) : null}
         </div>
       ) : null}
+      </div>
     </li>
   );
 }

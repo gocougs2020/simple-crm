@@ -246,3 +246,34 @@ export const calendarSharingLabels: Record<CalendarSharing, { label: string; hin
 
 /** How many addresses one email from a record can go to, To and Cc together (checked in the composer and on the server). */
 export const MAX_EMAIL_RECIPIENTS = 10;
+
+// ─── Projects ──────────────────────────────────────────────────────────────
+
+/** What a project item is. A label, not a workflow: every kind moves through the same stages. */
+export const projectItemKinds = ["task", "feature", "bug", "report"] as const;
+export type ProjectItemKind = (typeof projectItemKinds)[number];
+export const projectItemKindLabels: Record<ProjectItemKind, string> = { task: "Task", feature: "Feature", bug: "Bug", report: "Report" };
+
+/** The stages every item moves through, in order. Done is the last; checking an item off moves it there. */
+export const projectItemStatuses = ["todo", "in_progress", "review", "done"] as const;
+export type ProjectItemStatus = (typeof projectItemStatuses)[number];
+export const projectItemStatusLabels: Record<ProjectItemStatus, string> = { todo: "To do", in_progress: "In progress", review: "In review", done: "Done" };
+
+export const projectItemPriorities = ["none", "low", "medium", "high", "urgent"] as const;
+export type ProjectItemPriority = (typeof projectItemPriorities)[number];
+export const projectItemPriorityLabels: Record<ProjectItemPriority, string> = { none: "No priority", low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
+
+// ─── Context ───────────────────────────────────────────────────────────────
+
+/**
+ * What a context entry holds. Notes and updates are rich text; a link or a
+ * video is a web address with a note about it; a transcript is pasted text
+ * (a Granola or Zoom transcript); a file entry is mostly its attachments.
+ */
+export const contextEntryKinds = ["update", "note", "link", "video", "transcript", "file"] as const;
+export type ContextEntryKind = (typeof contextEntryKinds)[number];
+export const contextEntryKindLabels: Record<ContextEntryKind, string> = { update: "Update", note: "Note", link: "Link", video: "Video", transcript: "Transcript", file: "File" };
+
+/** History entries are kept for records and for these too, so the same live updates and audit trail cover them. */
+export const historyEntityTypes = ["person", "organization", "client", "project", "project_item", "context_topic", "context_entry"] as const;
+export type HistoryEntityType = (typeof historyEntityTypes)[number];
