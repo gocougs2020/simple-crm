@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { projectItemKinds, projectItemPriorities, projectItemStatuses, type ProjectItemStatus } from "@/lib/constants";
+import { projectItemKinds, projectItemPriorities, projectItemStatuses, type ProjectItemStatus, type UserRole } from "@/lib/constants";
 import { safeHref } from "@/lib/safe-html";
 
 /**
@@ -82,3 +82,10 @@ export function progressLabel(done: number, total: number) {
   if (!total) return "No items yet";
   return `${done} of ${total} done`;
 }
+
+/**
+ * Who may delete an item: whoever added it, or an owner. Admins and members
+ * can't delete a teammate's item, directly or by deleting the project it's in.
+ */
+export const mayDeleteItem = (who: { id: string | null; role: UserRole | null }, item: { createdBy: string | null }) =>
+  who.role === "owner" || (!!who.id && item.createdBy === who.id);

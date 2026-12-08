@@ -14,7 +14,7 @@ import { notifyEach, type Notice } from "@/lib/push/notify";
 import { actorFullName } from "@/lib/push/triggers";
 import { rankBetween } from "@/lib/rank";
 import { htmlToText, sanitizeHtml, textToHtml } from "@/lib/safe-html";
-import { cleanLinks, completedAtFor, itemInput, itemPatch, itemPath, MAX_COMMENT_LENGTH, projectInput, projectPatch, type ItemLink } from "./rules";
+import { cleanLinks, completedAtFor, itemInput, itemPatch, itemPath, MAX_COMMENT_LENGTH, mayDeleteItem, projectInput, projectPatch, type ItemLink } from "./rules";
 
 /**
  * The Projects page: projects (folders of work) and the items in them, with
@@ -243,21 +243,25 @@ async function rankFor(table: typeof projects | typeof projectItems, afterId: st
   return rankBetween(lo, hi && lo && hi <= lo ? null : hi);
 }
 
+/** Who is deleting, for mayDeleteItem. A workspace key has no teammate and no role, so it can't delete items. */
+const deleter = (a: Actor) => ({ id: actorUserId(a), role: a.kind === "user" ? a.user.role : null });
+
 /**
- * Deletes a project with every item, comment and attachment in it. Its maker
- * (when every item in it is theirs) or an admin; can't be undone, so the browser and the agent ask first.
+ * Deletes a project with every item, comment and attachment in it. An owner can
+ * delete any project; its maker or an admin only when every item in it is theirs
+ * (mayDeleteItem). Can't be undone, so the browser and the agent ask first.
  */
 export async function deleteProject(a: Actor, id: string) {
   assertCan(a, "records:write");
   const p = await getProject(id);
-  if (p.createdBy !== actorUserId(a) && !can(a, "workspace:admin")) throw new ForbiddenError("Only whoever made this project, or an admin, can delete it.");
+  const who = deleter(a);
+  if (who.role !== "owner" && p.createdBy !== who.id && !can(a, "workspace:admin")) throw new ForbiddenError("Only whoever made this project, an admin or an owner can delete it.");
   const db = await getDb();
   const items = await db.select({ id: projectItems.id, createdBy: projectItems.createdBy }).from(projectItems).where(eq(projectItems.projectId, p.id));
   // Deleting a project deletes its items, so it takes what deleting each item takes (deleteItem): otherwise moving a
   // teammate's item into your own project and deleting that would get around it.
-  const me = actorUserId(a);
-  if (!can(a, "activities:moderate") && items.some((i) => i.createdBy !== me)) {
-    throw new ForbiddenError("This project has items teammates added. Move them to another project first, or ask an admin to delete it.");
+  if (items.some((i) => !mayDeleteItem(who, i))) {
+    throw new ForbiddenError("This project has items teammates added. Move them to another project first, or ask an owner to delete it.");
   }
   // Only the items checked above go, then the project only if nothing is left in it, in one statement: an item
   // moved in meanwhile is never deleted with it.
@@ -408,13 +412,13 @@ export async function updateItem(a: Actor, id: string, patch: z.input<typeof ite
   return row;
 }
 
-/** Deletes an item, its comments and attachments. Whoever added it, or an admin. */
+/** Deletes an item, its comments and attachments. Whoever added it, or an owner (mayDeleteItem). */
 export async function deleteItem(a: Actor, id: string) {
   assertCan(a, "records:write");
   const db = await getDb();
   const [item] = await db.select().from(projectItems).where(eq(projectItems.id, z.uuid().parse(id)));
   if (!item) return;
-  if (item.createdBy !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("Only whoever added this item, or an admin, can delete it. Move it to Done instead.");
+  if (!mayDeleteItem(deleter(a), item)) throw new ForbiddenError("Only whoever added this item, or an owner, can delete it. Move it to Done instead.");
   await deleteFilesOf([item.id]);
   await db.delete(projectItems).where(eq(projectItems.id, item.id));
   await recordEvent({ entityType: "project_item", entityId: item.id, action: "deleted", data: { title: item.title, projectId: item.projectId }, ...stamp(a) });

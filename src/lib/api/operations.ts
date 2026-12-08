@@ -1194,7 +1194,7 @@ export const operations = {
     status: 201,
     tool: "comment_on_project_item",
   }),
-  deleteProjectItem: op({ method: "DELETE", path: "/project-items/{id}", tag: "Projects", summary: "Delete a project item", description: "With its comments and attachments. Only whoever added it, or an admin. Can't be undone.", permission: "records:write", params: idParam, response: "Deleted", tool: "delete_project_item" }),
+  deleteProjectItem: op({ method: "DELETE", path: "/project-items/{id}", tag: "Projects", summary: "Delete a project item", description: "With its comments and attachments. Only whoever added it, or an owner. Can't be undone.", permission: "records:write", params: idParam, response: "Deleted", tool: "delete_project_item" }),
 
   // ─── Context ───────────────────────────────────────────────────────────
   listContextTopics: op({ method: "GET", path: "/context/topics", tag: "Context", summary: "List context topics", description: "Every topic on the Context page (a repository, product or piece of work), with how many entries it has and when the newest happened.", permission: "records:read", response: "ContextTopic", list: true, tool: "list_context_topics" }),

@@ -14,7 +14,7 @@ import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import { projectItemKindLabels, projectItemKinds, projectItemPriorities, projectItemPriorityLabels, projectItemStatusLabels, type ProjectItemStatus } from "@/lib/constants";
 import { formatDateOnly, formatDateTime, formatFull } from "@/lib/format";
-import { itemPath, MAX_ITEM_TITLE } from "@/lib/projects/rules";
+import { itemPath, mayDeleteItem, MAX_ITEM_TITLE } from "@/lib/projects/rules";
 import type { ItemDetail, ItemHistory, ProjectRow } from "@/lib/projects/service";
 import { linkSource } from "@/lib/context/rules";
 import { StatusChip, StatusMenu } from "./bits";
@@ -26,7 +26,7 @@ import { StatusChip, StatusMenu } from "./bits";
  * field saves on its own as it changes.
  */
 export function ItemPanel({ item, projects, onClose }: { item: ItemDetail; projects: ProjectRow[]; onClose: () => void }) {
-  const { canEdit, team, viewer, isAdmin } = useApp();
+  const { canEdit, team, viewer } = useApp();
   const [, start] = useTransition();
   const attachments = useRef<AttachmentsHandle>(null);
   const save = (patch: Parameters<typeof updateItem>[1], done?: string) =>
@@ -67,7 +67,7 @@ export function ItemPanel({ item, projects, onClose }: { item: ItemDetail; proje
             >
               Copy link
             </MenuItem>
-            {canEdit && (item.createdBy === viewer.id || isAdmin) ? (
+            {canEdit && mayDeleteItem(viewer, item) ? (
               <>
                 <MenuSeparator />
                 <MenuItem

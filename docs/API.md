@@ -133,7 +133,7 @@ Projects work through the API and MCP like they do on the Projects page (`src/li
 - `GET /project-items/{id}` (`get_project_item`) returns the description (HTML and plain text), links, comments and attachments.
 - `POST /project-items` (`create_project_item`) and `PATCH /project-items/{id}` (`update_project_item`) add and change items: move one through `todo`, `in_progress`, `review` and `done`, assign it (the assignee is notified), or move it to another project. Each change is in its history.
 - `POST /project-items/{id}/comments` (`comment_on_project_item`) comments as the key's teammate; mentions notify.
-- `DELETE /project-items/{id}` (`delete_project_item`): whoever added it or an admin. Background runs can't delete.
+- `DELETE /project-items/{id}` (`delete_project_item`): whoever added it or an owner. Background runs can't delete.
 
 ## Context
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cleanLink, cleanLinks, completedAtFor, progressLabel } from "./rules";
+import { cleanLink, cleanLinks, completedAtFor, mayDeleteItem, progressLabel } from "./rules";
 
 describe("cleanLinks", () => {
   it("keeps web addresses, adds https when it's left off, and keeps each once", () => {
@@ -28,5 +28,23 @@ describe("progressLabel", () => {
   it("says how far along a project is", () => {
     assert.equal(progressLabel(3, 8), "3 of 8 done");
     assert.equal(progressLabel(0, 0), "No items yet");
+  });
+});
+
+describe("mayDeleteItem", () => {
+  const sam = "11111111-1111-4111-8111-111111111111";
+  const jo = "22222222-2222-4222-8222-222222222222";
+  it("lets whoever added an item delete it, whatever their role", () => {
+    assert.equal(mayDeleteItem({ id: sam, role: "member" }, { createdBy: sam }), true);
+    assert.equal(mayDeleteItem({ id: sam, role: "admin" }, { createdBy: sam }), true);
+  });
+  it("lets an owner delete anyone's item", () => {
+    assert.equal(mayDeleteItem({ id: sam, role: "owner" }, { createdBy: jo }), true);
+    assert.equal(mayDeleteItem({ id: sam, role: "owner" }, { createdBy: null }), true);
+  });
+  it("refuses admins and members on a teammate's item, and keys with no teammate", () => {
+    assert.equal(mayDeleteItem({ id: sam, role: "admin" }, { createdBy: jo }), false);
+    assert.equal(mayDeleteItem({ id: sam, role: "member" }, { createdBy: jo }), false);
+    assert.equal(mayDeleteItem({ id: null, role: null }, { createdBy: null }), false);
   });
 });
