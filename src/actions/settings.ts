@@ -10,6 +10,7 @@ import { ActionError, actionAdmin, actionOwner, actionUser, hashToken, randomTok
 import { emailBrand } from "@/lib/brand";
 import { clientCategories, clientCategoryLabels, customFieldTypes, entityTypes, userRoles, type ClientCategory } from "@/lib/constants";
 import { defaultStages } from "@/lib/crm/defaults";
+import { clientsOnProduct } from "@/lib/crm/product-descriptions";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { siteOrigin } from "@/lib/origin";
@@ -389,8 +390,9 @@ const productInput = z.object({
 
 /**
  * Says what a Stripe product delivers, by its name as Stripe has it.
- * An empty description removes it. `current` is the name it's saved under
- * now, when that's being changed (a product renamed in Stripe).
+ * An empty description removes it (an archived product stays archived).
+ * `current` is the name it's saved under now, when that's being changed (a
+ * product renamed in Stripe).
  */
 export async function saveProductDescription(current: string | null, input: z.input<typeof productInput>): Promise<Result<{ name: string }>> {
   return run(async () => {
@@ -399,20 +401,57 @@ export async function saveProductDescription(current: string | null, input: z.in
     const db = await getDb();
     const t = schema.productDescriptions;
     const key = (name: string) => sql`lower(${t.name}) = lower(${name})`;
-    if (current !== null && current.trim().toLowerCase() !== data.name.toLowerCase()) {
+    const renamed = current !== null && current.trim().toLowerCase() !== data.name.toLowerCase();
+    let carriedArchive: Date | null = null;
+    if (renamed) {
       const [taken] = await db.select({ id: t.id }).from(t).where(key(data.name));
       if (taken) throw new ActionError(`${data.name} already has a description. Edit that one instead.`);
+      // Renamed: the old name's description, and whether it's archived, move to the new one.
+      const [old] = await db.delete(t).where(key(current)).returning({ archivedAt: t.archivedAt });
+      carriedArchive = old?.archivedAt ?? null;
     }
-    // Renamed: the old name's description moves to the new one.
-    if (current !== null && current.trim().toLowerCase() !== data.name.toLowerCase()) await db.delete(t).where(key(current));
-    if (!data.description) await db.delete(t).where(key(data.name));
+    const [existing] = await db.select({ archivedAt: t.archivedAt }).from(t).where(key(data.name));
+    const archivedAt = existing?.archivedAt ?? carriedArchive;
+    // A row with no description is only kept to say the product is archived.
+    if (!data.description && !archivedAt) await db.delete(t).where(key(data.name));
     else {
-      const [row] = await db.update(t).set({ name: data.name, description: data.description, updatedBy: admin.id, updatedAt: new Date() }).where(key(data.name)).returning({ id: t.id });
+      const [row] = await db.update(t).set({ name: data.name, description: data.description, archivedAt, updatedBy: admin.id, updatedAt: new Date() }).where(key(data.name)).returning({ id: t.id });
       // The unique index on lower(name) turns a race between two admins into a refusal, not a second row.
-      if (!row) await db.insert(t).values({ name: data.name, description: data.description, updatedBy: admin.id });
+      if (!row) await db.insert(t).values({ name: data.name, description: data.description, archivedAt, updatedBy: admin.id });
     }
     refresh();
     return { name: data.name };
+  });
+}
+
+const productName = z.string().trim().min(1, "Name the Stripe product.").max(200, "Keep the name to 200 characters.");
+
+/**
+ * Archives a product no client is on, or brings it back. Archived, it's no
+ * longer offered: Settings → Services tucks it away and the agent is told
+ * not to offer it. Nothing in Stripe changes, and the description is kept.
+ */
+export async function setProductArchived(name: string, archived: boolean): Promise<Result<{ name: string }>> {
+  return run(async () => {
+    const admin = await actionAdmin();
+    const product = productName.parse(name);
+    const db = await getDb();
+    const t = schema.productDescriptions;
+    const key = sql`lower(${t.name}) = lower(${product})`;
+    if (archived) {
+      const on = await clientsOnProduct(product);
+      if (on) throw new ActionError(`${on.toLocaleString()} ${on === 1 ? "client is" : "clients are"} on ${product} now. Archive it once none are.`);
+    }
+    const archivedAt = archived ? new Date() : null;
+    const [row] = await db.update(t).set({ archivedAt, updatedBy: admin.id, updatedAt: new Date() }).where(key).returning({ id: t.id, description: t.description });
+    if (!row) {
+      if (archived) await db.insert(t).values({ name: product, description: "", archivedAt, updatedBy: admin.id });
+    } else if (!archived && !row.description.trim()) {
+      // It only held that the product was archived.
+      await db.delete(t).where(key);
+    }
+    refresh();
+    return { name: product };
   });
 }
 

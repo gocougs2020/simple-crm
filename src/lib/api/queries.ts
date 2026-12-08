@@ -9,7 +9,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/db";
 import type { ActivityType, EntityType } from "@/lib/constants";
 import { listProductDescriptions, stripeProductUsage } from "@/lib/crm/product-descriptions";
-import { productDescriber, productKey } from "@/lib/product-rules";
+import { productArchiver, productDescriber, productKey } from "@/lib/product-rules";
 import { actorUserId, type Actor } from "@/lib/crm/actor";
 import { clientAtOrganization } from "@/lib/crm/client-organizations";
 import { activityOnClient } from "@/lib/crm/client-activity";
@@ -557,18 +557,20 @@ export async function listLabelDefinitions() {
 
 /**
  * What the workspace sells: each product in the connected Stripe accounts'
- * subscriptions, with what the team says it delivers and how many clients
- * are on it now, plus products described before Stripe has them.
+ * subscriptions, with what the team says it delivers, how many clients are
+ * on it now and whether it's archived (no longer offered), plus products
+ * described before Stripe has them.
  */
 export async function listServices() {
   const [described, usage] = await Promise.all([listProductDescriptions(), stripeProductUsage()]);
   const describe = productDescriber(described);
+  const isArchived = productArchiver(described);
   const names = new Map<string, string>();
   for (const u of usage) names.set(productKey(u.name), u.name);
   for (const d of described) if (!names.has(productKey(d.name))) names.set(productKey(d.name), d.name);
   return [...names.values()]
     .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, description: describe(name), clients: usage.find((u) => productKey(u.name) === productKey(name))?.clients ?? 0 }));
+    .map((name) => ({ name, description: describe(name), clients: usage.find((u) => productKey(u.name) === productKey(name))?.clients ?? 0, archived: isArchived(name) }));
 }
 
 export const toUser = (u: typeof users.$inferSelect) => ({ id: u.id, name: u.name, email: u.email, role: u.role, title: u.title, active: !u.deactivatedAt && !!u.passwordHash });

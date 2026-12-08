@@ -716,14 +716,22 @@ export const clientStripeLinks = pgTable(
  * What each Stripe product means to the team ("ThirdPool Advanced": the
  * benchmarks we deliver on it), keyed by the product's name as Stripe has it.
  * Set in Settings → Services; shown wherever the product shows, and read by
- * the agent. Matched without regard to case.
+ * the agent. Matched without regard to case. A row can hold only that the
+ * product is archived, with an empty description.
  */
 export const productDescriptions = pgTable(
   "product_descriptions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    description: text("description").notNull(),
+    /** Empty when nobody described it. */
+    description: text("description").notNull().default(""),
+    /**
+     * Set when an admin archived it, which they can only do while no client is
+     * on it: no longer offered, so Settings → Services tucks it away and the
+     * agent is told not to offer it. Billing is untouched.
+     */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
