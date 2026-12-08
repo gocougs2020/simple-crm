@@ -259,9 +259,16 @@ export async function deleteProject(a: Actor, id: string) {
   if (!can(a, "activities:moderate") && items.some((i) => i.createdBy !== me)) {
     throw new ForbiddenError("This project has items teammates added. Move them to another project first, or ask an admin to delete it.");
   }
+  // Only the items checked above go, then the project only if nothing is left in it, in one statement: an item
+  // moved in meanwhile is never deleted with it.
   const itemIds = items.map((i) => i.id);
   await deleteFilesOf(itemIds);
-  await db.delete(projects).where(eq(projects.id, p.id));
+  if (itemIds.length) await db.delete(projectItems).where(and(eq(projectItems.projectId, p.id), inArray(projectItems.id, itemIds)));
+  const [gone] = await db
+    .delete(projects)
+    .where(and(eq(projects.id, p.id), sql`not exists (select 1 from ${projectItems} i where i.project_id = ${p.id})`))
+    .returning({ id: projects.id });
+  if (!gone) throw new ActionError("Someone added an item to this project while you were deleting it. Look it over, then delete it again.");
   await recordEvent({ entityType: "project", entityId: p.id, action: "deleted", data: { name: p.name, items: itemIds.length }, ...stamp(a) });
 }
 
