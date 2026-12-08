@@ -5,9 +5,16 @@
  */
 export const productKey = (name: string) => name.trim().toLowerCase();
 
+/** A product's description by its name; null when nobody described it (a row can hold only that it's archived). */
 export function productDescriber(rows: readonly { name: string; description: string }[]) {
-  const byKey = new Map(rows.map((r) => [productKey(r.name), r.description]));
-  return (name: string): string | null => byKey.get(productKey(name)) ?? null;
+  const byKey = new Map(rows.map((r) => [productKey(r.name), r.description.trim()]));
+  return (name: string): string | null => byKey.get(productKey(name)) || null;
+}
+
+/** Whether the team archived a product in Settings → Services, by its name. */
+export function productArchiver(rows: readonly { name: string; archived: boolean }[]) {
+  const archived = new Set(rows.filter((r) => r.archived).map((r) => productKey(r.name)));
+  return (name: string): boolean => archived.has(productKey(name));
 }
 
 /** The product lines the Clients page groups Stripe products into, in the order the filter lists them. */

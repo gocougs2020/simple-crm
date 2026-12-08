@@ -197,6 +197,7 @@ export const Service = z.object({
   name: z.string().describe("The Stripe product's name, as on a client's billing.products."),
   description: z.string().nullable().describe("What the team says it delivers (Settings → Services): its benchmarks, scope and commitments. Null when nobody described it."),
   clients: z.number().int().describe("How many clients are subscribed to it now."),
+  archived: z.boolean().describe("Archived in Settings → Services: no longer offered, and no client was on it when it was archived. Don't offer or recommend it."),
 });
 
 export const ClientPerson = Person.extend({

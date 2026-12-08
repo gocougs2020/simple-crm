@@ -8,7 +8,7 @@ import { getAppData } from "@/lib/crm/context";
 import { organizationsOfClient } from "@/lib/crm/client-organizations";
 import { clientContracts } from "@/lib/api/queries";
 import { clientPeople, clientsOfOrganization, getClient, getOrganization, getPerson, metricsOf, otherOrganizationsOfClient, peopleOf } from "@/lib/crm/records";
-import { productDescriber } from "@/lib/product-rules";
+import { productArchiver, productDescriber } from "@/lib/product-rules";
 import { formatMoney, personName } from "@/lib/format";
 import { htmlToText } from "@/lib/safe-html";
 import { stripeAccounts, stripeConfigured } from "@/lib/stripe";
@@ -193,7 +193,13 @@ export async function recordContext(entity: SummaryEntity, id: string): Promise<
     // What they're subscribed to in Stripe, with what the team says each product delivers (Settings → Services).
     if (client.stripeProducts.length) {
       const describe = productDescriber(app.products);
-      sections.push(["## Services (their Stripe products)", ...client.stripeProducts.map((name) => `${name}${describe(name) ? `: ${describe(name)!.replace(/\s+/g, " ").slice(0, 500)}` : ""}`)].join("\n"));
+      const isArchived = productArchiver(app.products);
+      sections.push(
+        [
+          "## Services (their Stripe products)",
+          ...client.stripeProducts.map((name) => `${name}${isArchived(name) ? " (archived: no longer offered to new clients)" : ""}${describe(name) ? `: ${describe(name)!.replace(/\s+/g, " ").slice(0, 500)}` : ""}`),
+        ].join("\n"),
+      );
     }
     if (metrics.length) {
       // How each number has gone over time, not just where it is now: the last six readings, oldest first.

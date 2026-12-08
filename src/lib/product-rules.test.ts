@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { productDescriber, productFamiliesOf, productFamily, productKey, syncedProductLines } from "./product-rules";
+import { productArchiver, productDescriber, productFamiliesOf, productFamily, productKey, syncedProductLines } from "./product-rules";
 
 describe("productDescriber", () => {
   const describe_ = productDescriber([{ name: "ThirdPool Advanced", description: "Weekly shortlist, 30-day fill." }]);
@@ -12,6 +12,10 @@ describe("productDescriber", () => {
 
   it("says nothing for a product nobody described", () => {
     assert.equal(describe_("ThirdPool Starter"), null);
+  });
+
+  it("says nothing for a product only marked archived", () => {
+    assert.equal(productDescriber([{ name: "Old plan", description: "" }])("Old plan"), null);
   });
 
   it("keys on the trimmed, lowercased name", () => {
@@ -57,5 +61,17 @@ describe("syncedProductLines", () => {
     assert.equal(syncedProductLines([], ["VRA"]), null);
     assert.equal(syncedProductLines(["Office Rental"], ["VRA"]), null);
     assert.equal(syncedProductLines(["VRA Level A"], ["VRA"]), null);
+  });
+});
+
+describe("productArchiver", () => {
+  it("finds archived products by name, whatever the case", () => {
+    const archived = productArchiver([
+      { name: "Old plan", archived: true },
+      { name: "ThirdPool Advanced", archived: false },
+    ]);
+    assert.equal(archived(" old PLAN"), true);
+    assert.equal(archived("ThirdPool Advanced"), false);
+    assert.equal(archived("Never seen"), false);
   });
 });

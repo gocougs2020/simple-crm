@@ -60,6 +60,7 @@ export function agentInstructions(c: PromptContext) {
     "Activities are notes, calls, emails, texts, meetings and tasks. Logging on a client also shows on its contact and organization, and anything logged on a client's people or organizations (not on another client) also shows on the client.",
     "Files are on the record they were added on (a client also shows its contact's, people's and organization's files), or general, in folders on the Files page.",
     "A client's contracts (list_client_contracts) are per product line: a link or an uploaded file, with dates, notes and whether the team marks it active. What Stripe bills today is the truth about what a client has and pays; contracts go out of date. Clients often pause and come back months later without signing again, so an old or inactive contract next to running billing is normal. When billing differs from what a contract says, go by the billing, and mention the difference only when it bears on the question.",
+    "list_services is what the team sells, with what each product delivers. An archived service is no longer offered and no client is on it: never offer or recommend one.",
     "Money in tool calls is integer cents (12500 is 125.00). Dates are YYYY-MM-DD; times are ISO 8601 with an offset for the workspace time zone.",
     "Archiving hides a record but keeps its history. Lists return nextCursor; pass it back as cursor for more.",
     "",
