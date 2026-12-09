@@ -974,29 +974,3 @@ export function NoOrganizationCard({ person }: { person: Person }) {
   );
 }
 
-export function PersonCard({ person, title = "Person" }: { person: Person; title?: string }) {
-  return (
-    <SideCard title={title}>
-      <Link href={`/people/${person.id}`} className="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
-        <Avatar name={personName(person)} size="md" />
-        <span className="min-w-0">
-          <span className="block truncate text-[13px] font-medium text-primary">{personName(person)}</span>
-          <span className="block truncate text-[11.5px] text-muted">{[person.title, person.email].filter(Boolean).join(" · ")}</span>
-        </span>
-      </Link>
-      <div className="mt-1 flex gap-1 text-[12px]">
-        {person.email ? (
-          <a href={`mailto:${person.email}`} className="rounded-md px-2 py-1 text-muted hover:bg-sunken hover:text-primary">
-            Email
-          </a>
-        ) : null}
-        {person.phone ? (
-          <a href={`tel:${person.phone.replace(/[^\d+]/g, "")}`} className="rounded-md px-2 py-1 text-muted hover:bg-sunken hover:text-primary">
-            Call {person.phone}
-          </a>
-        ) : null}
-      </div>
-    </SideCard>
-  );
-}
-

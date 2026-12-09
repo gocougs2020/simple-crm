@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { BugAntIcon, CheckCircleIcon, DocumentChartBarIcon, LightBulbIcon } from "@heroicons/react/20/solid";
 import { CheckIcon } from "@heroicons/react/16/solid";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
-import { projectItemKindLabels, projectItemPriorityLabels, projectItemStatuses, projectItemStatusLabels, type ProjectItemKind, type ProjectItemPriority, type ProjectItemStatus } from "@/lib/constants";
+import { projectItemKindLabels, projectItemStatuses, projectItemStatusLabels, type ProjectItemKind, type ProjectItemStatus } from "@/lib/constants";
 import type { ReactNode } from "react";
 
 /** Each stage's color: grey to do, blue in progress, amber in review, green done. Always shown with its name. */
@@ -54,22 +54,6 @@ export function KindIcon({ kind, className }: { kind: ProjectItemKind; className
   if (kind === "task") return null;
   const Icon = kindIcons[kind];
   return <Icon className={clsx("size-4 shrink-0", kind === "bug" ? "text-error" : "text-faint", className)} aria-label={projectItemKindLabels[kind]} />;
-}
-
-/** Shown only when an item has a priority. Urgent and high stand out; the rest stay quiet. */
-export function PriorityBadge({ priority, className }: { priority: ProjectItemPriority; className?: string }) {
-  if (priority === "none") return null;
-  return (
-    <span
-      className={clsx(
-        "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[11px] leading-none font-semibold",
-        priority === "urgent" ? "border-error-border bg-error-surface text-error" : priority === "high" ? "border-warning-border bg-warning-surface text-warning" : "border-line bg-surface text-muted",
-        className,
-      )}
-    >
-      {projectItemPriorityLabels[priority]}
-    </span>
-  );
 }
 
 /** The round checkbox on a list row: checking an item moves it to Done, unchecking back to To do. */

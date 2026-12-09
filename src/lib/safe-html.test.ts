@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sanitizeSignatureHtml, signatureHasContent } from "./safe-html";
+import { codePoint, sanitizeHtml, sanitizeSignatureHtml, signatureHasContent } from "./safe-html";
 
 describe("Email signatures are sanitized", () => {
   it("keeps formatting, links, images, colors and sizes", () => {
@@ -22,5 +22,18 @@ describe("Email signatures are sanitized", () => {
     assert.ok(signatureHasContent(`<p><img src="https://x.com/a.png" alt=""></p>`));
     assert.ok(!signatureHasContent("<p></p><p> </p>"));
     assert.ok(!signatureHasContent(null));
+  });
+});
+
+describe("Numeric entities that name no character", () => {
+  it("become the replacement character instead of throwing", () => {
+    assert.equal(codePoint(0x41), "A");
+    assert.equal(codePoint(9999999), "\uFFFD");
+    assert.equal(codePoint(0x110000), "\uFFFD");
+    assert.equal(codePoint(NaN), "\uFFFD");
+  });
+
+  it("don't stop a link from being sanitized", () => {
+    assert.doesNotThrow(() => sanitizeHtml(`<p><a href="https://acme.com/&#9999999;&#x110000;">Acme</a></p>`));
   });
 });

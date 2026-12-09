@@ -335,10 +335,24 @@ export async function sendCampaign(campaignId: string, origin: string) {
   return { sent };
 }
 
+/** How long a send that stopped part way keeps being resumed on its own. Resend remembers an idempotency key for a day. */
+const RESUME_FOR_MS = 24 * 60 * 60_000;
+
+/** Whether a campaign has gone to anyone yet: an email or a text recorded for it. */
+export async function campaignReached(campaignId: string) {
+  const db = await getDb();
+  const [[email], [text]] = await Promise.all([
+    db.select({ id: outboundEmails.id }).from(outboundEmails).where(eq(outboundEmails.campaignId, campaignId)).limit(1),
+    db.select({ id: schema.textMessages.id }).from(schema.textMessages).where(eq(schema.textMessages.campaignId, campaignId)).limit(1),
+  ]);
+  return !!email || !!text;
+}
+
 /**
  * Claims due campaigns (and stalled sends) with one conditional UPDATE, so
  * overlapping cron runs or a double-clicked "Send now" never send twice, then
- * sends each. Failures go back to draft with the reason shown.
+ * sends each. A failure before anyone got it goes back to draft with the
+ * reason shown; one part way through stays locked and is resumed.
  */
 export async function runDueCampaigns(origin: string, onlyId?: string) {
   const db = await getDb();
@@ -351,15 +365,21 @@ export async function runDueCampaigns(origin: string, onlyId?: string) {
     .update(campaigns)
     .set({ status: "sending", updatedAt: now })
     .where(onlyId ? and(eq(campaigns.id, onlyId), due) : due)
-    .returning({ id: campaigns.id, name: campaigns.name });
+    .returning({ id: campaigns.id, name: campaigns.name, scheduledAt: campaigns.scheduledAt });
   const results: { id: string; name: string; sent?: number; error?: string }[] = [];
   for (const c of claimed) {
     try {
-      results.push({ ...c, sent: (await sendCampaign(c.id, origin)).sent });
+      results.push({ id: c.id, name: c.name, sent: (await sendCampaign(c.id, origin)).sent });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await db.update(campaigns).set({ status: "draft", sendError: message, updatedAt: new Date() }).where(eq(campaigns.id, c.id));
-      results.push({ ...c, error: message });
+      // Once it has reached someone it isn't a draft anymore: it stays "sending", locked, and the next run picks up
+      // whoever is left (the stalled-send rule above). After a day of that it goes back to a draft for someone to fix.
+      const resume = (await campaignReached(c.id)) && !!c.scheduledAt && Date.now() - c.scheduledAt.getTime() < RESUME_FOR_MS;
+      await db
+        .update(campaigns)
+        .set({ status: resume ? "sending" : "draft", sendError: message, updatedAt: new Date() })
+        .where(eq(campaigns.id, c.id));
+      results.push({ id: c.id, name: c.name, error: message });
     }
   }
   return { checkedAt: now.toISOString(), campaigns: results };

@@ -2,7 +2,7 @@
 
 import { labelAudiences, labelUsage, rewriteLabel } from "@/lib/crm/labels";
 import { refresh } from "next/cache";
-import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, sql, type Column } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { run, type Result } from "@/lib/action";
@@ -21,6 +21,8 @@ import InviteEmail from "@/emails/invite";
 
 const { users, pipelines, stages, clients, customFields, workspace } = schema;
 const uuid = z.uuid();
+/** Each row's place in `ids`, as one expression: a whole reorder is a single update. */
+const positionOf = (id: Column, ids: string[]) => sql<number>`case ${sql.join(ids.map((v, i) => sql`when ${id} = ${v} then ${i}::int`), sql` `)} end`;
 
 // ─── Profile ─────────────────────────────────────────────────────────────
 
@@ -356,7 +358,8 @@ export async function reorderStages(pipelineId: string, ids: string[]): Promise<
     await actionAdmin();
     const list = z.array(uuid).max(50).parse(ids);
     const db = await getDb();
-    for (const [i, id] of list.entries()) await db.update(stages).set({ position: i }).where(and(eq(stages.id, id), eq(stages.pipelineId, uuid.parse(pipelineId))));
+    // One statement for the whole order, not a round trip per stage.
+    if (list.length) await db.update(stages).set({ position: positionOf(stages.id, list) }).where(and(inArray(stages.id, list), eq(stages.pipelineId, uuid.parse(pipelineId))));
     refresh();
   });
 }
@@ -511,7 +514,8 @@ export async function reorderCustomFields(ids: string[]): Promise<Result> {
   return run(async () => {
     await actionAdmin();
     const db = await getDb();
-    for (const [i, id] of z.array(uuid).max(200).parse(ids).entries()) await db.update(customFields).set({ position: i }).where(eq(customFields.id, id));
+    const list = z.array(uuid).max(200).parse(ids);
+    if (list.length) await db.update(customFields).set({ position: positionOf(customFields.id, list) }).where(inArray(customFields.id, list));
     refresh();
   });
 }

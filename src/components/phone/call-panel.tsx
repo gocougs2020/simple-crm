@@ -46,14 +46,28 @@ function ActiveCall() {
       if (!quiet) toast.success("Notes saved to the call");
     });
 
+  // Closing saves what's unsaved first, and stays open if that fails, so the notes aren't lost with the panel.
+  const [closeFailed, setCloseFailed] = useState(false);
+  const close = () => {
+    if (!callId || !notes || notes === savedNotes || closeFailed) return dismissCall();
+    start(async () => {
+      const r = await saveCallNotes(callId, notes);
+      if (r.ok) return dismissCall();
+      setCloseFailed(true);
+      toast.error(`${r.error} Your notes are still here. Copy them, or close again to discard them.`);
+    });
+  };
+
   // When the call ends: save what's written, then show how it went once Twilio has reported.
   const ended = c.phase === "ended";
   useEffect(() => {
     if (!ended || !callId) return;
     if (notes && notes !== savedNotes) save(notes, true);
     let tries = 0;
+    let gone = false;
     const check = async () => {
       const s = await callState(callId);
+      if (gone) return;
       if (s && ["completed", "busy", "no-answer", "failed", "canceled"].includes(s.status)) {
         setOutcome(s.status === "completed" && s.durationSeconds ? `Call lasted ${formatDuration(s.durationSeconds)}` : s.status === "busy" ? "Line was busy" : s.status === "no-answer" ? "No answer" : s.status === "failed" ? "The call didn't go through" : "Call ended");
         return;
@@ -61,7 +75,10 @@ function ActiveCall() {
       if (++tries < 5) timer = setTimeout(check, 1500);
     };
     let timer = setTimeout(check, 800);
-    return () => clearTimeout(timer);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the call ends
   }, [ended, callId]);
 
@@ -87,7 +104,7 @@ function ActiveCall() {
           {status}
         </span>
         {ended ? (
-          <button type="button" className="-mt-0.5 -mr-1 rounded-md p-1 text-faint hover:bg-sunken hover:text-primary" aria-label="Close" onClick={() => (notes && notes !== savedNotes ? save(notes) : null, dismissCall())}>
+          <button type="button" className="-mt-0.5 -mr-1 rounded-md p-1 text-faint hover:bg-sunken hover:text-primary" aria-label="Close" disabled={pending} onClick={close}>
             <XMarkIcon className="size-4" />
           </button>
         ) : null}

@@ -62,7 +62,7 @@ import { billingStatusLabels, type BillingStatus } from "@/lib/stripe/rules";
 import { dayKey, dueTone, formatAgo, formatBytes, formatDateTime, formatDay, formatFull, formatTime, openWork, senderName, timeKey, zonedTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone/numbers";
 import { formatCallDuration, textStatusLabels } from "@/lib/phone/rules";
-import { activityIcons } from "./composer";
+import { activityIcons } from "./activity-icons";
 import { askNextStep } from "./next-step-dialog";
 
 type Filter = "all" | "conversations" | "tasks";

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { PlusIcon } from "@heroicons/react/20/solid";
 import { composerTarget } from "@/actions/activities";
-import { Composer, Segmented, type Links } from "@/components/activity/composer";
+import { Composer, type Links } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import type { Contact } from "@/components/activity/people-picker";
 import { useApp } from "@/components/app-context";
 import { RecordPicker, type PickerValue } from "@/components/records/record-picker";

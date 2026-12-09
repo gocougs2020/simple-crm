@@ -18,5 +18,5 @@ export async function GET(request: Request, { params }: RouteContext<"/api/files
   const db = await getDb();
   const [f] = await db.select(fileRow).from(schema.files).where(eq(schema.files.id, id));
   if (!f || f.deletedAt) return new NextResponse("This file was removed.", { status: 404 });
-  return fileResponse(f, { download: new URL(request.url).searchParams.has("download") });
+  return fileResponse(f, { download: new URL(request.url).searchParams.has("download"), ifNoneMatch: request.headers.get("if-none-match") });
 }

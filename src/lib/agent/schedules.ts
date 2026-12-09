@@ -90,11 +90,6 @@ async function find(a: Actor, id: string) {
   return row;
 }
 
-export async function getJob(a: Actor, id: string) {
-  assertCan(a, "records:read");
-  return find(a, id);
-}
-
 async function assertRoom(scope: AgentScope, userId: string, name: string, exceptId?: string) {
   const db = await getDb();
   const others = await db

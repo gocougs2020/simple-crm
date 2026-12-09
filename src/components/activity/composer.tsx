@@ -4,17 +4,7 @@ import clsx from "clsx";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { PaperClipIcon, XMarkIcon } from "@heroicons/react/20/solid";
-import {
-  ArrowDownLeftIcon,
-  ArrowUpRightIcon,
-  ChatBubbleLeftRightIcon,
-  CheckCircleIcon,
-  DocumentTextIcon,
-  EnvelopeIcon,
-  PhoneIcon,
-  SparklesIcon,
-  UsersIcon,
-} from "@heroicons/react/24/outline";
+import { ArrowDownLeftIcon, ArrowUpRightIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import { logActivity, type ActivityInput } from "@/actions/activities";
 import { listPersonDrafts, resolveDraft, type PersonDraft } from "@/actions/drafts";
 import { useApp } from "@/components/app-context";
@@ -30,18 +20,11 @@ import { activityLabels, callOutcomes, meetingOutcomes, type ActivityType } from
 import { dayFromToday, timeKey, zonedTime } from "@/lib/format";
 import { CallButton } from "@/components/phone/contact-actions";
 import { TextComposer } from "@/components/phone/text-composer";
+import { Segmented } from "@/components/ui/segmented";
+import { activityIcons } from "./activity-icons";
 import { EmailComposer, type EmailRecipient } from "./email-composer";
 import { PeopleChips, WhoSelect, type Contact } from "./people-picker";
 import { useUploader } from "@/components/files/files-panel";
-
-export const activityIcons: Record<ActivityType, typeof PhoneIcon> = {
-  note: DocumentTextIcon,
-  call: PhoneIcon,
-  email: EnvelopeIcon,
-  text: ChatBubbleLeftRightIcon,
-  meeting: UsersIcon,
-  task: CheckCircleIcon,
-};
 
 /** The composer's tabs: what's written most, then what's planned, then the conversations. */
 export const composerOrder = ["note", "task", "meeting", "text", "email", "call"] as const satisfies readonly ActivityType[];
@@ -547,29 +530,6 @@ function FollowUp({ value, onChange }: { value: number | null; onChange: (v: num
             value === o.days ? "border-accent bg-accent text-accent-foreground" : "border-line text-secondary hover:border-line-strong",
           )}
         >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[] }) {
-  return (
-    <div className="inline-flex rounded-md border border-line bg-sunken p-0.5" role="radiogroup">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={clsx(
-            "flex h-7 items-center gap-1 rounded-[5px] px-2.5 text-[12.5px] font-medium transition-colors",
-            value === o.value ? "bg-surface text-primary shadow-sm" : "text-muted hover:text-secondary",
-          )}
-        >
-          {o.icon}
           {o.label}
         </button>
       ))}

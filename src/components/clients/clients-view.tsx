@@ -3,11 +3,11 @@
 import clsx from "clsx";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { PlusIcon, Squares2X2Icon, TableCellsIcon } from "@heroicons/react/20/solid";
 import { BriefcaseIcon } from "@heroicons/react/24/outline";
 import { assignOwner, savePrefs, setArchived } from "@/actions/records";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { useApp } from "@/components/app-context";
 import { formatCustomValue } from "@/components/records/custom-field-input";
 import { PageHeader } from "@/components/shell/app-shell";
@@ -41,6 +41,9 @@ const ClientsBoard = dynamic(() => import("./board").then((m) => m.ClientsBoard)
  * ends when the browser closes): Clients opens on it again after a refresh or
  * coming back from another page. The page reads it when the URL doesn't say.
  */
+/** Rows the table shows at first, and adds each time the end scrolls into view. */
+const tablePageSize = 100;
+
 function rememberTab(category: ClientCategory) {
   document.cookie = `${CLIENTS_TAB_COOKIE}=${category}; path=/; samesite=lax`;
 }
@@ -74,6 +77,9 @@ export function ClientsView({
   const pipeline = options.find((p) => p.id === pipelineId) ?? null;
 
   const [merging, setMerging] = useState<{ rows: ClientRow[]; done: () => void } | null>(null);
+  // Every matching client arrives at once (the board needs them all); the table renders them a screenful at a time.
+  const [shown, setShown] = useState(tablePageSize);
+  const showMore = useCallback(() => setShown((n) => n + tablePageSize), []);
   const stageName = (r: ClientRow) => r.stageName ?? null;
   const candidate = (r: ClientRow): MergeCandidate => ({
     id: r.client.id,
@@ -322,7 +328,8 @@ export function ClientsView({
         <div className="min-h-0 flex-1">
           <DataTable
             columns={columns}
-            rows={rows}
+            rows={rows.length > shown ? rows.slice(0, shown) : rows}
+            paging={{ total: rows.length, hasMore: rows.length > shown, loading: false, error: null, loadMore: showMore }}
             rowId={(r) => r.client.id}
             href={(r) => `/clients/${r.client.id}`}
             mine={(r) => r.client.ownerId === viewer.id}

@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useApp } from "@/components/app-context";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { Tag } from "@/components/ui/badge";
 import { Checkbox, Input } from "@/components/ui/field";
 import type { CampaignAudience } from "@/db/schema";

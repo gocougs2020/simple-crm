@@ -410,6 +410,8 @@ export const people = pgTable(
     index("people_org_idx").on(t.organizationId),
     index("people_owner_idx").on(t.ownerId),
     index("people_email_idx").on(t.email),
+    // Mail, calendar and Stripe match people by address whatever its case (src/lib/crm/match.ts).
+    index("people_email_lower_idx").on(sql`lower(${t.email})`),
     index("people_name_idx").on(t.firstName, t.lastName),
     // The People table's default sort (peopleSorts.name in src/lib/crm/records.ts), then id.
     index("people_name_sort_idx").on(sql`lower(${t.firstName} || ' ' || coalesce(${t.lastName}, ''))`, t.id),
@@ -933,6 +935,8 @@ export const activities = pgTable(
     index("activities_org_idx").on(t.organizationId, t.createdAt),
     index("activities_client_idx").on(t.clientId, t.createdAt),
     index("activities_assignee_due_idx").on(t.assigneeId, t.completedAt, t.dueAt),
+    // What a teammate logged or sent, for their page (src/lib/crm/activities.ts).
+    index("activities_user_idx").on(t.userId, t.createdAt),
     index("activities_call_idx").on(t.callId),
     index("activities_text_idx").on(t.textMessageId),
     // The newest activity change, for the open-page refresh check (src/lib/live.ts).
@@ -1908,6 +1912,10 @@ export const syncedEmails = pgTable(
     uniqueIndex("synced_emails_account_msg_idx").on(t.accountId, t.externalId),
     index("synced_emails_internet_idx").on(t.internetMessageId),
     index("synced_emails_status_idx").on(t.accountId, t.status),
+    // A record's private mail, newest first: read on every record page (privateMailOn in src/lib/microsoft/mail.ts).
+    index("synced_emails_person_private_idx").on(t.personId, t.sentAt).where(sql`${t.status} = 'private'`),
+    index("synced_emails_org_private_idx").on(t.organizationId, t.sentAt).where(sql`${t.status} = 'private'`),
+    index("synced_emails_client_private_idx").on(t.clientId, t.sentAt).where(sql`${t.status} = 'private'`),
   ],
 );
 

@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { CheckCircleIcon } from "@heroicons/react/24/outline";
 import { deleteActivities, setCompletedMany } from "@/actions/activities";
 import { useApp } from "@/components/app-context";
-import { activityIcons } from "@/components/activity/composer";
+import { activityIcons } from "@/components/activity/activity-icons";
 import { ActivityItem, PlannedItem } from "@/components/activity/timeline";
 import { PageHeader } from "@/components/shell/app-shell";
 import { FilterTabs } from "@/components/table/toolbar";

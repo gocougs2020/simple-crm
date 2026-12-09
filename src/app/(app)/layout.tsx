@@ -39,6 +39,9 @@ async function Gate({ children }: { children: React.ReactNode }) {
   // A rejection that loses the race with the redirect is dropped here; awaiting below still surfaces it.
   data.catch(() => {});
   const user = await requireUser();
+  // Needs only the teammate, so it runs beside the app data rather than after it.
+  const commsLoading = commsFor(user);
+  commsLoading.catch(() => {});
   const [app, versions] = await Promise.all([data, live]);
   const tz = await viewerTimeZone(app.workspace.timezone);
   // The badges don't hold up the shell: the sidebar reads them when they arrive (AppShell).
@@ -47,7 +50,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
     console.error("[sidebar] counts", err);
     return noCounts;
   });
-  const comms = await commsFor(user);
+  const comms = await commsLoading;
   return (
     <AppProvider data={app} viewer={toViewer(user)} comms={comms} timezone={tz}>
       <TooltipProvider delayDuration={300}>

@@ -4,7 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import clsx from "clsx";
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, BanknotesIcon, CalendarDaysIcon, DocumentTextIcon, EllipsisHorizontalIcon, LinkIcon, PencilSquareIcon, PlusIcon, XCircleIcon } from "@heroicons/react/20/solid";
 import { keepStripeSubscription } from "@/actions/billing";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { findStripeCustomers, linkStripeCustomer, refreshStripe, removeStripeCustomer } from "@/actions/clients";
 import { useApp } from "@/components/app-context";
 import { SideCard } from "@/components/records/inline-field";
