@@ -88,6 +88,7 @@ Edit [`src/styles/theme.css`](../src/styles/theme.css) for every deployment of y
 | `--background`, `--canvas`, `--surface`, `--surface-sunken` | Page, app background, cards, inputs and columns |
 | `--text-primary` … `--text-faint` | Titles, body, supporting copy, icons and placeholders |
 | `--border`, `--border-strong`, `--ring` | Lines and focus |
+| `--avatar-1` to `--avatar-6` | The shades behind initials in avatars. One is picked from the name |
 | `--success`, `--warning`, `--error`, `--info`, `--neutral` (+ `-surface`, `-border`) | Status badges. Keep their meaning; adjust shades if needed |
 | `--mention`, `--mention-surface` | A teammate's "@" mention: the light blue behind their name while typing a note or chat message, and in sent chat messages |
 | `--note-surface`, `--note-border` | The soft yellow behind a pinned entry on a timeline: its icon and its card |

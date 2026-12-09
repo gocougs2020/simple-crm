@@ -29,6 +29,14 @@
   --text-muted: #6b6b73;
   --text-faint: #a1a1aa;
 
+  /* Avatars: the shades behind initials. One is picked from the name, so a teammate keeps theirs everywhere. */
+  --avatar-1: #e4e4e7;
+  --avatar-2: #d4d4d8;
+  --avatar-3: #e7e5e4;
+  --avatar-4: #d6d3d1;
+  --avatar-5: #e5e7eb;
+  --avatar-6: #d1d5db;
+
   /* Lines */
   --border: #e4e4e7;
   --border-strong: #d4d4d8;

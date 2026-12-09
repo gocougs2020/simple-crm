@@ -443,11 +443,13 @@ export function AgentPanel({ configured }: { configured: boolean }) {
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (menuOpen) return setMenuOpen(false);
-      close();
+      // What `close` does, spelled out so this effect depends only on state: it used to re-attach on every render, which while the agent answers is every token.
+      setMenuOpen(false);
+      closeAssistant();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [open, menuOpen]);
 
   // ── Messages ──────────────────────────────────────────────────────────
 

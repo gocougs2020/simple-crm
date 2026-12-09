@@ -12,7 +12,7 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
 import { churnReasons, clientCategoryLabels, clientHealthLabels, type ClientCategory, type ClientHealth } from "@/lib/constants";
-import { dayFromToday, daysSince, formatDateOnly } from "@/lib/format";
+import { dayFromToday, daysSince } from "@/lib/format";
 
 const categoryTone: Record<ClientCategory, Tone> = { prospective: "info", current: "success", past: "neutral" };
 const healthTone: Record<ClientHealth, Tone> = { good: "success", watch: "warning", at_risk: "error" };
@@ -253,13 +253,4 @@ export function Chip({ on, onClick, children }: { on: boolean; onClick: () => vo
       {children}
     </button>
   );
-}
-
-/** "Client since March 4, 2026", "Left on …", "Expected to sign …": the date that matters for the category. */
-export function CategoryDate({ category, startedOn, endedOn, expectedCloseDate }: { category: ClientCategory; startedOn: string | null; endedOn: string | null; expectedCloseDate: string | null }) {
-  const tz = useApp().workspace.timezone;
-  if (category === "current" && startedOn) return <span>Client since {formatDateOnly(startedOn, tz)}</span>;
-  if (category === "past" && endedOn) return <span>Left {formatDateOnly(endedOn, tz)}</span>;
-  if (category === "prospective" && expectedCloseDate) return <span>Expected to sign {formatDateOnly(expectedCloseDate, tz)}</span>;
-  return null;
 }

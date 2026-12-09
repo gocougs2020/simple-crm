@@ -39,6 +39,7 @@ import type { RecordContext } from "@/lib/conversations/record-context";
 import type { ReadState } from "@/lib/conversations/read-rules";
 import { EmailTabs } from "./email-tabs";
 import { RespondActions } from "./respond-dialog";
+import { splitAddresses } from "@/lib/email/respond-rules";
 
 export type InboxSummary = { id: string; address: string; name: string | null; unread: number };
 
@@ -101,11 +102,6 @@ function nameOf(raw: string) {
   return name || (/<([^>]+)>/.exec(raw)?.[1] ?? raw).trim();
 }
 
-const splitAddresses = (s: string) =>
-  s
-    .split(/[,;\s]+/)
-    .map((x) => x.trim())
-    .filter(Boolean);
 
 /**
  * The shared inbox: every conversation in the workspace's Resend inboxes,

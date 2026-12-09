@@ -18,6 +18,7 @@ import type { EmailAttachment } from "@/db/schema";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
 import type { Links } from "./composer";
 import { PeopleChips, type Contact } from "./people-picker";
+import { splitAddresses } from "@/lib/email/respond-rules";
 
 export type EmailRecipient = { personId: string; name: string; email: string | null };
 type Template = Awaited<ReturnType<typeof listTemplates>>[number];
@@ -25,11 +26,6 @@ type SendingInbox = Awaited<ReturnType<typeof listSendingInboxes>>[number];
 type Signature = Awaited<ReturnType<typeof myEmailSignature>>;
 
 const noEmail = (c: Contact) => (c.email ? null : "No email address");
-const splitAddresses = (s: string) =>
-  s
-    .split(/[,;\s]+/)
-    .map((x) => x.trim())
-    .filter(Boolean);
 
 /**
  * Write and send an email to this record's person, optionally from a template.

@@ -5,7 +5,7 @@ import { initials } from "@/lib/format";
  * Initials avatar. The shade comes from the name, so each teammate keeps the
  * same one everywhere, but stays within the neutral palette.
  */
-const shades = ["#e4e4e7", "#d4d4d8", "#e7e5e4", "#d6d3d1", "#e5e7eb", "#d1d5db"];
+const shades = ["var(--avatar-1)", "var(--avatar-2)", "var(--avatar-3)", "var(--avatar-4)", "var(--avatar-5)", "var(--avatar-6)"];
 
 function shade(name: string) {
   let h = 0;

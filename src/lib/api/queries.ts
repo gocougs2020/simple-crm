@@ -487,7 +487,8 @@ export async function listActivities(a: Actor, f: ActivityListFilter) {
   if (f.status === "planned") where.push(isNull(activities.completedAt), isNotNull(activities.dueAt));
   if (f.status === "done") where.push(or(isNotNull(activities.completedAt), isNull(activities.dueAt)));
   where.push(whoFilter(a, activities.assigneeId, f.assigneeId));
-  if (f.personId) where.push(or(eq(activities.personId, f.personId), sql`exists (select 1 from activity_people ap where ap.activity_id = ${activities.id} and ap.person_id = ${f.personId})`));
+  // A union of two index lookups, as on the person's page (`recordOn` in src/lib/crm/activities.ts): an `or` with a per-row `exists` makes Postgres read every activity.
+  if (f.personId) where.push(sql`${activities.id} in (select a.id from activities a where a.person_id = ${f.personId} union select ap.activity_id from activity_people ap where ap.person_id = ${f.personId})`);
   if (f.organizationId) where.push(eq(activities.organizationId, f.organizationId));
   // A client's activity includes everything with its people and organizations, as on its page.
   if (f.clientId) where.push(activityOnClient(f.clientId, { includeArchived: f.includeArchived }));

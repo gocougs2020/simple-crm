@@ -67,4 +67,3 @@ export function Dialog({
   );
 }
 
-export const DialogClose = D.Close;

@@ -48,7 +48,6 @@ export const MenuSeparator = () => <M.Separator className="-mx-1 my-1 h-px bg-li
 export const Popover = P.Root;
 export const PopoverTrigger = P.Trigger;
 export const PopoverAnchor = P.Anchor;
-export const PopoverClose = P.Close;
 
 export function PopoverContent({ className, align = "start", ...props }: ComponentProps<typeof P.Content>) {
   return (

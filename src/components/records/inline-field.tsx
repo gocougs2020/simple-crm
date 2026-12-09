@@ -64,16 +64,21 @@ export function InlineField<T>({
     setEditing(false);
   };
 
+  // The listener below is attached once per edit, so it reaches the latest `commit` (and the draft it saves) through this.
+  const latestCommit = useRef(commit);
+  useEffect(() => {
+    latestCommit.current = commit;
+  });
   useEffect(() => {
     if (!editing) return;
     // Clicking outside saves, like leaving a spreadsheet cell.
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (wrap.current && !wrap.current.contains(t) && !t.closest("[role=listbox],[data-radix-popper-content-wrapper]")) commit();
+      if (wrap.current && !wrap.current.contains(t) && !t.closest("[role=listbox],[data-radix-popper-content-wrapper]")) latestCommit.current();
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  });
+  }, [editing]);
 
   const startEditing = () => {
     setDraft(value);

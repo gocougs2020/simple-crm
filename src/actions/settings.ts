@@ -351,12 +351,21 @@ export async function saveStage(pipelineId: string, stageId: string | null, inpu
   });
 }
 
+/** `(id, position)` rows for an `update … from (values …)`: each id with its place in the list. */
+const positions = (ids: string[]) =>
+  sql.join(
+    ids.map((id, i) => sql`(${id}::uuid, ${i}::int)`),
+    sql`, `,
+  );
+
 export async function reorderStages(pipelineId: string, ids: string[]): Promise<Result> {
   return run(async () => {
     await actionAdmin();
     const list = z.array(uuid).max(50).parse(ids);
     const db = await getDb();
-    for (const [i, id] of list.entries()) await db.update(stages).set({ position: i }).where(and(eq(stages.id, id), eq(stages.pipelineId, uuid.parse(pipelineId))));
+    const pipeline = uuid.parse(pipelineId);
+    // One statement for the whole order, not a round trip per stage.
+    if (list.length) await db.execute(sql`update stages set position = v.position from (values ${positions(list)}) as v(id, position) where stages.id = v.id and stages.pipeline_id = ${pipeline}`);
     refresh();
   });
 }
@@ -511,7 +520,8 @@ export async function reorderCustomFields(ids: string[]): Promise<Result> {
   return run(async () => {
     await actionAdmin();
     const db = await getDb();
-    for (const [i, id] of z.array(uuid).max(200).parse(ids).entries()) await db.update(customFields).set({ position: i }).where(eq(customFields.id, id));
+    const list = z.array(uuid).max(200).parse(ids);
+    if (list.length) await db.execute(sql`update custom_fields set position = v.position from (values ${positions(list)}) as v(id, position) where custom_fields.id = v.id`);
     refresh();
   });
 }
