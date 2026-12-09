@@ -2,7 +2,7 @@
 
 import { ExclamationTriangleIcon } from "@heroicons/react/20/solid";
 import { useApp } from "@/components/app-context";
-import { activityIcons } from "@/components/activity/composer";
+import { activityIcons } from "@/components/activity/activity-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/menu";

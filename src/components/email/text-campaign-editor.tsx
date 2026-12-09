@@ -77,6 +77,7 @@ export function TextCampaignEditor({
   const [testTo, setTestTo] = useState("");
   const [pending, start] = useTransition();
   const first = useRef(true);
+  const saveSeq = useRef(0);
   const area = useRef<HTMLTextAreaElement>(null);
   const tz = workspace.timezone;
 
@@ -87,8 +88,11 @@ export function TextCampaignEditor({
       return;
     }
     setSaving("saving");
+    // Only the newest edit's save reports back: an older one finishing while more was typed must not say "Saved" or show its count.
+    const seq = ++saveSeq.current;
     const t = setTimeout(async () => {
       const r = await saveTextCampaign(campaign.id, { name: name || "Untitled text campaign", textBody: body, phoneNumberId: numberId || null, audience, audienceId });
+      if (seq !== saveSeq.current) return;
       if (!r.ok) {
         setSaving("error");
         return void toast.error(r.error);
@@ -142,7 +146,7 @@ export function TextCampaignEditor({
         ) : null}
         {!readOnly ? (
           <>
-            <Button variant="ghost" onClick={() => setTesting(true)} disabled={!body.trim() || !numberId}>
+            <Button variant="ghost" onClick={() => setTesting(true)} disabled={!body.trim() || !numberId || saving === "saving"}>
               Send test
             </Button>
             {campaign.status === "scheduled" ? (
@@ -160,7 +164,7 @@ export function TextCampaignEditor({
           </>
         ) : null}
       </header>
-      {campaign.sendError ? <p className="border-b border-error-border bg-error-surface px-6 py-2 text-[13px] text-error">The last send attempt stopped: {campaign.sendError}</p> : null}
+      {campaign.sendError ? <p className="border-b border-error-border bg-error-surface px-6 py-2 text-[13px] text-error">The last send attempt stopped: {campaign.sendError}{campaign.status === "sending" ? " It picks up where it left off within 15 minutes." : ""}</p> : null}
       {!comms.texting && !readOnly ? (
         <p className="border-b border-warning-border bg-warning-surface px-6 py-2 text-[13px] text-warning">You don&apos;t have a number to text from. An admin can give you access in Settings → Phone numbers.</p>
       ) : null}

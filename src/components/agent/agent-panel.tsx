@@ -447,7 +447,7 @@ export function AgentPanel({ configured }: { configured: boolean }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [open, menuOpen]);
 
   // ── Messages ──────────────────────────────────────────────────────────
 

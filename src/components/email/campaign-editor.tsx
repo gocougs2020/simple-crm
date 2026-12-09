@@ -8,7 +8,7 @@ import { saveAudience } from "@/actions/audiences";
 import { saveCampaign, scheduleCampaign, sendCampaignTest, unscheduleCampaign } from "@/actions/campaigns";
 import { listTemplates } from "@/actions/email";
 import { useApp } from "@/components/app-context";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { Button, Spinner } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
@@ -99,6 +99,7 @@ export function CampaignEditor({
   const [pending, start] = useTransition();
   const editor = useRef<RichTextHandle>(null);
   const first = useRef(true);
+  const saveSeq = useRef(0);
   const tz = workspace.timezone;
 
   // Autosave, debounced. The preview re-renders from the saved HTML.
@@ -109,6 +110,8 @@ export function CampaignEditor({
       return;
     }
     setSaving("saving");
+    // Only the newest edit's save reports back: an older one finishing while more was typed must not say "Saved" or show its count.
+    const seq = ++saveSeq.current;
     const t = setTimeout(async () => {
       const r = await saveCampaign(campaign.id, {
         name: name || "Untitled campaign",
@@ -120,6 +123,7 @@ export function CampaignEditor({
         replyTo: replyTo.trim(),
         attachmentIds: attachments.map((a) => a.fileId),
       });
+      if (seq !== saveSeq.current) return;
       if (!r.ok) {
         setSaving("error");
         return void toast.error(r.error);
@@ -186,6 +190,8 @@ export function CampaignEditor({
             <Button
               variant="ghost"
               loading={pending}
+              // The test is read from what's saved, so it waits for the save.
+              disabled={saving === "saving"}
               onClick={() =>
                 start(async () => {
                   const r = await sendCampaignTest(campaign.id);
@@ -211,7 +217,7 @@ export function CampaignEditor({
           </>
         ) : null}
       </header>
-      {campaign.sendError ? <p className="border-b border-error-border bg-error-surface px-6 py-2 text-[13px] text-error">The last send attempt stopped: {campaign.sendError}</p> : null}
+      {campaign.sendError ? <p className="border-b border-error-border bg-error-surface px-6 py-2 text-[13px] text-error">The last send attempt stopped: {campaign.sendError}{campaign.status === "sending" ? " It picks up where it left off within 15 minutes." : ""}</p> : null}
       {!hasAddress && !readOnly ? (
         <p className="border-b border-warning-border bg-warning-surface px-6 py-2 text-[13px] text-warning">
           Marketing email must include your postal address. <Link href="/settings/brand" className="font-medium underline">Add it in Settings → Email and brand</Link> before sending.

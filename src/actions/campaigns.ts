@@ -10,7 +10,7 @@ import { ActionError, actionEditor, actionUser } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
 import { audienceSchema } from "@/lib/email/audience-schema";
 import { loadAttachments, resolveAttachments } from "@/lib/email/attachments";
-import { audienceCount, campaignAudience, campaignCreatorEmail, campaignReplyTo, campaignText, renderCampaign, runDueCampaigns } from "@/lib/email/campaigns";
+import { audienceCount, campaignAudience, campaignCreatorEmail, campaignReached, campaignReplyTo, campaignText, renderCampaign, runDueCampaigns } from "@/lib/email/campaigns";
 import { campaignRecipients, recipientFilters } from "@/lib/email/delivery";
 import { sendEmail } from "@/lib/email";
 import { escapeHtml, fillMergeTags, fillMergeTagsHtml, mergeValues } from "@/lib/email/merge-tags";
@@ -259,6 +259,8 @@ export async function deleteCampaign(campaignId: string): Promise<Result> {
   return run(async () => {
     await actionEditor();
     const db = await getDb();
+    // A send that stopped part way is a draft again, but its deliveries are the record of who got it.
+    if (await campaignReached(uuid.parse(campaignId))) throw new ActionError("This campaign has already gone to some people, so it stays for the record.");
     const rows = await db
       .delete(campaigns)
       .where(and(eq(campaigns.id, uuid.parse(campaignId)), inArray(campaigns.status, ["draft", "scheduled"])))

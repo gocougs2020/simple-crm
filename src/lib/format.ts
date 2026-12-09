@@ -34,7 +34,8 @@ export function parseMoney(input: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
-export const formatNumber = (n: number) => new Intl.NumberFormat("en-US").format(n);
+const numberFormat = new Intl.NumberFormat("en-US");
+export const formatNumber = (n: number) => numberFormat.format(n);
 
 export function personName(p: { firstName: string; lastName?: string | null }) {
   return [p.firstName, p.lastName].filter(Boolean).join(" ");
@@ -48,8 +49,31 @@ export function initials(name: string) {
 type DateInput = Date | string | number;
 const toDate = (d: DateInput) => (d instanceof Date ? d : new Date(d));
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+/** A team uses a handful of zones; the limit is for a time zone spelled a thousand ways (it comes from a cookie), which must not pile up in memory. */
+export const DATE_FORMATS_KEPT = 200;
+
+/**
+ * One formatter per time zone and shape, kept: building one costs far more
+ * than using it, and a table formats thousands of dates. Past the limit the
+ * oldest is dropped.
+ */
+function dateFormat(tz: string, kind: string, options: Intl.DateTimeFormatOptions, locale = "en-US") {
+  const key = `${tz}:${kind}`;
+  let f = dateFormats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, { timeZone: tz, ...options });
+    if (dateFormats.size >= DATE_FORMATS_KEPT) dateFormats.delete(dateFormats.keys().next().value!);
+    dateFormats.set(key, f);
+  }
+  return f;
+}
+
+/** How many formatters are kept right now, for the test of the limit. */
+export const dateFormatsKept = () => dateFormats.size;
+
 function parts(d: DateInput, tz: string) {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(toDate(d));
+  const p = dateFormat(tz, "ymd", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(toDate(d));
   const get = (t: string) => p.find((x) => x.type === t)!.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
@@ -57,25 +81,24 @@ function parts(d: DateInput, tz: string) {
 /** The calendar day ("2026-10-30") a moment falls on in the workspace's time zone. */
 export const dayKey = (d: DateInput, tz: string) => parts(d, tz);
 
-function dayDiff(d: DateInput, tz: string, now: Date) {
-  const a = Date.parse(parts(d, tz));
-  const b = Date.parse(parts(now, tz));
-  return Math.round((a - b) / 86400_000);
-}
+const daysBetween = (day: string, today: string) => Math.round((Date.parse(day) - Date.parse(today)) / 86400_000);
+const dayDiff = (d: DateInput, tz: string, now: Date) => daysBetween(parts(d, tz), parts(now, tz));
 
 /** "Today", "Tomorrow", "Yesterday", "Mon", "Oct 14" or "Oct 14, 2025". */
 export function formatDay(d: DateInput, tz: string, now = new Date()) {
-  const diff = dayDiff(d, tz, now);
+  const day = parts(d, tz);
+  const today = parts(now, tz);
+  const diff = daysBetween(day, today);
   if (diff === 0) return "Today";
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
-  const sameYear = parts(d, tz).slice(0, 4) === parts(now, tz).slice(0, 4);
-  if (diff > 1 && diff < 7) return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(toDate(d));
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(toDate(d));
+  if (diff > 1 && diff < 7) return dateFormat(tz, "weekday", { weekday: "long" }).format(toDate(d));
+  if (day.slice(0, 4) === today.slice(0, 4)) return dateFormat(tz, "day", { month: "short", day: "numeric" }).format(toDate(d));
+  return dateFormat(tz, "day-year", { month: "short", day: "numeric", year: "numeric" }).format(toDate(d));
 }
 
 export function formatTime(d: DateInput, tz: string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(toDate(d));
+  return dateFormat(tz, "time", { hour: "numeric", minute: "2-digit" }).format(toDate(d));
 }
 
 /** "Today at 3:15 PM", "Oct 14 at 9:00 AM". */
@@ -85,7 +108,7 @@ export function formatDateTime(d: DateInput, tz: string, now = new Date()) {
 
 /** Full date for tooltips: "Thursday, October 30, 2026 at 3:15 PM MDT". */
 export function formatFull(d: DateInput, tz: string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz, dateStyle: "full", timeStyle: "short" }).format(toDate(d));
+  return dateFormat(tz, "full", { dateStyle: "full", timeStyle: "short" }).format(toDate(d));
 }
 
 /**
@@ -145,7 +168,7 @@ export function formatPhoneInput(v: string) {
 export function zonedTime(ymd: string, hhmm: string, tz: string) {
   const guess = new Date(`${ymd}T${hhmm}:00Z`);
   const offsetAt = (d: Date) => {
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(d);
+    const p = dateFormat(tz, "clock", { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(d);
     const g = (t: string) => Number(p.find((x) => x.type === t)!.value);
     return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - d.getTime();
   };
@@ -163,7 +186,7 @@ export function dayFromToday(tz: string, days = 0, now = new Date()) {
 
 /** "HH:MM" of a moment in a time zone, for time inputs. */
 export function timeKey(d: DateInput, tz: string) {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(toDate(d));
+  return dateFormat(tz, "hhmm", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, "en-GB").format(toDate(d));
 }
 
 /** "Sam Lee <sam@acme.com>" → "Sam Lee"; a bare address stays as it is. */

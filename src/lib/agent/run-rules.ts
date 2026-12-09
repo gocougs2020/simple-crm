@@ -85,7 +85,6 @@ export function teamChatRequest(
 
 const micro = 1_000_000;
 export const usdToMicro = (usd: number) => Math.round(usd * micro);
-export const microToUsd = (m: number) => m / micro;
 
 /** The first moment of the month `now` falls in (UTC). Budgets count from here. */
 export const monthStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));

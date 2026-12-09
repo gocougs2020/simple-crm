@@ -186,6 +186,8 @@ export async function recordTextStatus(p: Record<string, string>) {
     .update(textMessages)
     .set({ status, ...(error ? { error } : {}), updatedAt: new Date() })
     .where(eq(textMessages.id, row.id));
+  // The conversation moved, so an open Messages page shows the new status without anyone reloading (src/lib/live.ts).
+  if (row.threadId) await db.update(schema.textThreads).set({ updatedAt: new Date() }).where(eq(schema.textThreads.id, row.threadId));
   if (Number(p.ErrorCode) === OPTED_OUT) await optOut(row.to, true);
   return { retryLater: false };
 }

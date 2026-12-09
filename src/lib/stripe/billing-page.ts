@@ -164,25 +164,24 @@ export async function listBillingActivity(f: ActivityFilter, range: { offset?: n
 /** How many rows the filters show, what they add up to, and how much of it no client has. */
 export async function billingActivityTotals(f: ActivityFilter): Promise<ActivityTotals> {
   const db = await getDb();
-  const [overall, byCurrency] = await Promise.all([
-    db.execute(sql`
-      select count(*) as rows,
+  // One read: the row with no currency is the whole list, the others are each currency's sums.
+  const rows = rowsOf<{ currency: string | null; overall: boolean; rows: string | number; unmapped_rows: string | number; unmapped_customers: string | number; collected: string | number; invoiced: string | number; outstanding: string | number }>(
+    await db.execute(sql`
+      select x.currency, grouping(x.currency) = 1 as overall,
+        count(*) as rows,
         count(*) filter (where x.clients = '[]'::jsonb and x.customer_id is not null) as unmapped_rows,
-        count(distinct x.account || ':' || x.customer_id) filter (where x.clients = '[]'::jsonb and x.customer_id is not null) as unmapped_customers
-      from ${activityBase()} x where ${activityWhere(f)}
-    `),
-    db.execute(sql`
-      select x.currency,
+        count(distinct x.account || ':' || x.customer_id) filter (where x.clients = '[]'::jsonb and x.customer_id is not null) as unmapped_customers,
         coalesce(sum(x.amount - x.refunded) filter (where x.kind = 'payment' and x.state in ('succeeded', 'partly_refunded')), 0) as collected,
         coalesce(sum(x.amount) filter (where x.kind = 'invoice' and x.state <> 'void'), 0) as invoiced,
         coalesce(sum(x.remaining) filter (where x.kind = 'invoice' and x.state in ('unpaid', 'overdue')), 0) as outstanding
       from ${activityBase()} x where ${activityWhere(f)}
-      group by x.currency
+      group by grouping sets ((), (x.currency))
     `),
-  ]);
-  const o = rowsOf<{ rows: string | number; unmapped_rows: string | number; unmapped_customers: string | number }>(overall)[0];
+  );
+  const o = rows.find((r) => r.overall);
   const out: ActivityTotals = { rows: n(o?.rows), unmappedRows: n(o?.unmapped_rows), unmappedCustomers: n(o?.unmapped_customers), collected: {}, invoiced: {}, outstanding: {} };
-  for (const r of rowsOf<{ currency: string; collected: string | number; invoiced: string | number; outstanding: string | number }>(byCurrency)) {
+  for (const r of rows) {
+    if (r.overall || r.currency === null) continue;
     if (n(r.collected)) out.collected[r.currency] = n(r.collected);
     if (n(r.invoiced)) out.invoiced[r.currency] = n(r.invoiced);
     if (n(r.outstanding)) out.outstanding[r.currency] = n(r.outstanding);
@@ -192,14 +191,19 @@ export async function billingActivityTotals(f: ActivityFilter): Promise<Activity
 
 // ─── Customers, for mapping ──────────────────────────────────────────────
 
-const mappingBase = () => sql`(
+/** Every customer with its clients. `activity` adds how much each has going on, which a count doesn't need. */
+const mappingBase = (o: { activity: boolean } = { activity: true }) => sql`(
   select sc.account, sc.customer_id, sc.name, sc.email, sc.collected_year, sc.currency,
-    coalesce(mc.clients, '[]'::jsonb) as clients,
-    coalesce(act.n, 0) as activity, act.last_at
+    coalesce(mc.clients, '[]'::jsonb) as clients${o.activity ? sql`,
+    coalesce(act.n, 0) as activity, act.last_at` : sql``}
   from stripe_customers sc
-  left join ${mappedClients()} mc on mc.account = sc.account and mc.customer_id = sc.customer_id
+  left join ${mappedClients()} mc on mc.account = sc.account and mc.customer_id = sc.customer_id${
+    o.activity
+      ? sql`
   left join (select account, customer_id, count(*) as n, max(created_at) as last_at from stripe_activity group by account, customer_id) act
-    on act.account = sc.account and act.customer_id = sc.customer_id
+    on act.account = sc.account and act.customer_id = sc.customer_id`
+      : sql``
+  }
   where ${connected(sql`sc.account`)}
 )`;
 
@@ -255,7 +259,7 @@ export async function listStripeCustomers(f: MappingFilter, range: { offset?: nu
 
 export async function countStripeCustomers(f: MappingFilter) {
   const db = await getDb();
-  const [r] = rowsOf<{ n: string | number }>(await db.execute(sql`select count(*) as n from ${mappingBase()} x where ${mappingWhere(f)}`));
+  const [r] = rowsOf<{ n: string | number }>(await db.execute(sql`select count(*) as n from ${mappingBase({ activity: false })} x where ${mappingWhere(f)}`));
   return n(r?.n);
 }
 

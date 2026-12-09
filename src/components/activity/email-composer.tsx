@@ -16,6 +16,7 @@ import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import type { EmailAttachment } from "@/db/schema";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
+import { splitAddresses } from "@/lib/email/respond-rules";
 import type { Links } from "./composer";
 import { PeopleChips, type Contact } from "./people-picker";
 
@@ -25,11 +26,6 @@ type SendingInbox = Awaited<ReturnType<typeof listSendingInboxes>>[number];
 type Signature = Awaited<ReturnType<typeof myEmailSignature>>;
 
 const noEmail = (c: Contact) => (c.email ? null : "No email address");
-const splitAddresses = (s: string) =>
-  s
-    .split(/[,;\s]+/)
-    .map((x) => x.trim())
-    .filter(Boolean);
 
 /**
  * Write and send an email to this record's person, optionally from a template.

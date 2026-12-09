@@ -7,7 +7,7 @@ import { getDb, schema } from "@/db";
 import { touch } from "@/lib/crm/events";
 import { linksForEmails } from "@/lib/crm/match";
 import { emailDomainsScoped, getResend, inEmailScope } from "@/lib/email";
-import { sanitizeHtml } from "@/lib/safe-html";
+import { codePoint, sanitizeHtml } from "@/lib/safe-html";
 import { deliveryEvents } from "./delivery-status";
 import { emailText, forwardedAddresses, linkAddresses, provenForwards } from "./forwarded";
 import { inboundEmail } from "@/lib/push/triggers";
@@ -74,7 +74,7 @@ function snippetOf(m: { html: string | null; text: string | null }) {
   return (
     text
       .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) =>
-        e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (entities[e.toLowerCase()] ?? all),
+        e[0] === "#" ? codePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (entities[e.toLowerCase()] ?? all),
       )
       .replace(/\s+/g, " ")
       .trim()
@@ -364,13 +364,15 @@ export async function syncInbox(inboxId: string, opts: { limit?: number; ourAddr
           id: inboxThreads.id,
           folder: inboxThreads.folder,
           read: inboxThreads.read,
+          // A message deleted from the records has no activity either, and is finished: only a half-synced one counts.
           // Qualified by hand: with no joins Drizzle would render a bare "id", which the subquery reads as m.id.
-          unfinished: sql<boolean>`exists (select 1 from inbox_messages m where m.thread_id = "inbox_threads"."id" and m.activity_id is null)`,
+          unfinished: sql<boolean>`exists (select 1 from inbox_messages m where m.thread_id = "inbox_threads"."id" and m.activity_id is null and m.hidden_at is null)`,
         })
         .from(inboxThreads)
         .where(inArray(inboxThreads.resendThreadId, res.data.map((t) => t.id)))
     : [];
   let synced = 0;
+  const failures: unknown[] = [];
   for (const t of res.data) {
     const l = local.find((x) => x.resendThreadId === t.id);
     if (l && !l.unfinished && l.messageCount === t.email_count && l.lastMessageAt && l.lastMessageAt.getTime() >= new Date(t.received_at).getTime()) {
@@ -378,9 +380,17 @@ export async function syncInbox(inboxId: string, opts: { limit?: number; ourAddr
       if (l.folder !== t.folder || l.read !== t.read) await db.update(inboxThreads).set({ folder: t.folder, read: t.read, updatedAt: new Date() }).where(eq(inboxThreads.id, l.id));
       continue;
     }
-    await syncThread(inboxId, t.id, ours);
-    synced++;
+    // One conversation that can't be read doesn't hold up the rest; it's tried again on the next sync.
+    try {
+      await syncThread(inboxId, t.id, ours);
+      synced++;
+    } catch (err) {
+      console.error("[inbox] sync conversation", t.id, err);
+      failures.push(err);
+    }
   }
+  // Nothing got through: that's the connection or the account, not one odd email, so the caller hears about it.
+  if (failures.length && !synced) throw failures[0];
   return { checked: res.data.length, synced };
 }
 
@@ -388,7 +398,16 @@ export async function syncAllInboxes(limit = 50) {
   const inboxes = await listInboxes();
   const ours = new Set(inboxes.map((i) => i.email_address.toLowerCase()));
   let synced = 0;
-  for (const i of inboxes) synced += (await syncInbox(i.id, { limit, ourAddresses: ours })).synced;
+  const failures: unknown[] = [];
+  for (const i of inboxes) {
+    try {
+      synced += (await syncInbox(i.id, { limit, ourAddresses: ours })).synced;
+    } catch (err) {
+      console.error("[inbox] sync inbox", i.id, err);
+      failures.push(err);
+    }
+  }
+  if (failures.length === inboxes.length && failures.length) throw failures[0];
   return { inboxes: inboxes.length, synced };
 }
 
