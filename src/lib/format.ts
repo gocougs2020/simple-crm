@@ -50,17 +50,27 @@ type DateInput = Date | string | number;
 const toDate = (d: DateInput) => (d instanceof Date ? d : new Date(d));
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
+/** A team uses a handful of zones; the limit is for a time zone spelled a thousand ways (it comes from a cookie), which must not pile up in memory. */
+export const DATE_FORMATS_KEPT = 200;
 
-/** One formatter per time zone and shape, kept: building one costs far more than using it, and a table formats thousands of dates. */
+/**
+ * One formatter per time zone and shape, kept: building one costs far more
+ * than using it, and a table formats thousands of dates. Past the limit the
+ * oldest is dropped.
+ */
 function dateFormat(tz: string, kind: string, options: Intl.DateTimeFormatOptions, locale = "en-US") {
   const key = `${tz}:${kind}`;
   let f = dateFormats.get(key);
   if (!f) {
     f = new Intl.DateTimeFormat(locale, { timeZone: tz, ...options });
+    if (dateFormats.size >= DATE_FORMATS_KEPT) dateFormats.delete(dateFormats.keys().next().value!);
     dateFormats.set(key, f);
   }
   return f;
 }
+
+/** How many formatters are kept right now, for the test of the limit. */
+export const dateFormatsKept = () => dateFormats.size;
 
 function parts(d: DateInput, tz: string) {
   const p = dateFormat(tz, "ymd", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(toDate(d));

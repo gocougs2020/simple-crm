@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { archivedToast, dayKey, dueTone, formatDateTime, formatDay, formatFull, roundUpToQuarterHour, timeKey, zonedTime } from "./format";
+import { archivedToast, DATE_FORMATS_KEPT, dateFormatsKept, dayKey, dueTone, formatDateTime, formatDay, formatFull, roundUpToQuarterHour, timeKey, zonedTime } from "./format";
 
 describe("roundUpToQuarterHour", () => {
   it("moves a time up to the next quarter hour, when the crons run", () => {
@@ -49,5 +49,16 @@ describe("Dates in a time zone", () => {
     assert.equal(dueTone("2026-10-30T20:00:00Z", tz, now), "success");
     assert.equal(dueTone("2026-10-31T20:00:00Z", tz, now), "warning");
     assert.equal(dueTone("2026-11-05T20:00:00Z", tz, now), "neutral");
+  });
+
+  it("keeps a bounded number of formatters, however a zone is spelled", () => {
+    // Every casing of a zone is valid and would otherwise be kept as its own entry.
+    const name = "america/denver";
+    for (let i = 0; i < DATE_FORMATS_KEPT * 3; i++) {
+      const spelled = [...name].map((c, j) => ((i >> j) & 1 ? c.toUpperCase() : c)).join("");
+      assert.equal(dayKey("2026-10-31T05:30:00Z", spelled), "2026-10-30");
+    }
+    assert.ok(dateFormatsKept() <= DATE_FORMATS_KEPT);
+    assert.equal(formatDay("2026-10-30T20:00:00Z", tz, now), "Today");
   });
 });
