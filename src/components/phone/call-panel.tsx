@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import { formatPhone } from "@/lib/phone/numbers";
+import { callNotice, callNoticeText } from "@/lib/phone/rules";
 import { dismissCall, hangUp, sendDigits, toggleMute, useCall } from "./call-store";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
@@ -67,7 +68,8 @@ function ActiveCall() {
 
   const live = c.phase === "live";
   const elapsed = live && c.answeredAt ? Math.max(0, Math.floor((now - c.answeredAt) / 1000)) : c.answeredAt && c.endedAt ? Math.floor((c.endedAt - c.answeredAt) / 1000) : 0;
-  const status = c.phase === "connecting" ? "Connecting…" : c.phase === "ringing" ? "Ringing…" : live ? clock(elapsed) : (outcome ?? (c.error ? "Couldn't call" : "Call ended"));
+  const notice = ended ? null : callNotice(c);
+  const status = c.phase === "connecting" ? "Connecting…" : c.phase === "ringing" ? "Ringing…" : c.reconnecting && !ended ? "Reconnecting…" : live ? clock(elapsed) : (outcome ?? (c.error ? "Couldn't call" : "Call ended"));
 
   return (
     <section
@@ -75,7 +77,7 @@ function ActiveCall() {
       className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom),calc(var(--shell-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] lg:bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-lg lg:left-[calc(232px+1rem)]"
     >
       <header className="flex items-start gap-2">
-        <span className={clsx("mt-1.5 size-2 shrink-0 rounded-full", live ? "bg-success" : ended ? "bg-line-strong" : "animate-pulse bg-warning")} aria-hidden />
+        <span className={clsx("mt-1.5 size-2 shrink-0 rounded-full", live && !c.reconnecting ? "bg-success" : ended ? "bg-line-strong" : "animate-pulse bg-warning")} aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14px] font-semibold text-primary">{c.href ? <Link href={c.href} className="hover:underline">{c.name}</Link> : c.name}</p>
           <p className="truncate text-[12.5px] text-muted">
@@ -93,6 +95,10 @@ function ActiveCall() {
         ) : null}
       </header>
       {c.error ? <p className="text-[12.5px] text-error">{c.error}</p> : null}
+      {/* Stays mounted, so a screen reader announces a notice when it appears. */}
+      <div role="status" aria-live="polite">
+        {notice ? <p className="rounded-md border border-warning-border bg-warning-surface px-2.5 py-1.5 text-[12.5px] text-warning">{callNoticeText[notice]}</p> : null}
+      </div>
 
       {!ended ? (
         <div className="flex items-center gap-2">

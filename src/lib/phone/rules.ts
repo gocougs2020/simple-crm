@@ -35,6 +35,36 @@ export function formatCallDuration(seconds: number | null | undefined) {
   return `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
 }
 
+/** How long a live call waits for a dropped connection to come back before it ends (the Voice SDK allows up to 30 seconds). */
+export const CALL_RECONNECT_MS = 15_000;
+
+/** How long before a calling token runs out the browser asks for a fresh one. */
+export const CALL_TOKEN_REFRESH_LEAD_MS = 3 * 60_000;
+
+/** Waits between tries at a fresh calling token. */
+export const CALL_TOKEN_RETRY_MS = [2_000, 5_000, 15_000];
+
+/** Voice SDK warnings that mean the teammate's own connection is why the call sounds bad. */
+const NETWORK_WARNINGS = new Set(["high-rtt", "low-mos", "high-jitter", "high-packet-loss", "high-packets-lost-fraction", "low-bytes-received", "low-bytes-sent", "ice-connectivity-lost"]);
+const MICROPHONE_WARNING = "constant-audio-input-level";
+
+export type CallNotice = "reconnecting" | "microphone" | "network";
+
+/** The one thing to tell a teammate about a live call's connection, most serious first. */
+export function callNotice(input: { reconnecting: boolean; warnings: readonly string[]; muted: boolean }): CallNotice | null {
+  if (input.reconnecting) return "reconnecting";
+  // A muted microphone is silent on purpose.
+  if (!input.muted && input.warnings.includes(MICROPHONE_WARNING)) return "microphone";
+  if (input.warnings.some((w) => NETWORK_WARNINGS.has(w))) return "network";
+  return null;
+}
+
+export const callNoticeText: Record<CallNotice, string> = {
+  reconnecting: "Your connection dropped. Stay on this page while the call reconnects.",
+  microphone: "Your microphone isn't picking up sound. Check that it's plugged in and not muted on your headset.",
+  network: "Your internet connection is unstable, so the call may cut out or lag.",
+};
+
 /**
  * Keywords carriers and Twilio treat as opting out of, or back in to, texts
  * from a number (Twilio's Advanced Opt-Out defaults). Matched on the whole
