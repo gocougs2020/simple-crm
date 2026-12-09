@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { addDays, addMonths, daysCovered, mondayOf, monthGrid, weekDays } from "../calendar-week";
 import { digitsOf, formatPhone, matchKey, smsSegments, toE164 } from "./numbers";
-import { callOutcome, formatCallDuration, laterTextStatus, optKeyword } from "./rules";
+import { callNotice, callOutcome, formatCallDuration, laterTextStatus, optKeyword } from "./rules";
 import { liveCheckDue } from "../live-rules";
 
 describe("phone numbers", () => {
@@ -42,6 +42,16 @@ describe("phone numbers", () => {
 });
 
 describe("calls and texts", () => {
+  it("picks one notice for a live call, most serious first", () => {
+    assert.equal(callNotice({ reconnecting: false, warnings: [], muted: false }), null);
+    assert.equal(callNotice({ reconnecting: true, warnings: ["high-rtt", "constant-audio-input-level"], muted: false }), "reconnecting");
+    assert.equal(callNotice({ reconnecting: false, warnings: ["high-rtt", "constant-audio-input-level"], muted: false }), "microphone");
+    // Muted on purpose: silence isn't a problem, but the connection still is.
+    assert.equal(callNotice({ reconnecting: false, warnings: ["constant-audio-input-level"], muted: true }), null);
+    assert.equal(callNotice({ reconnecting: false, warnings: ["high-rtt", "constant-audio-input-level"], muted: true }), "network");
+    assert.equal(callNotice({ reconnecting: false, warnings: ["something-new"], muted: false }), null);
+  });
+
   it("reads a call's outcome from where it ended up", () => {
     assert.equal(callOutcome("completed", "outbound", 42), "Connected");
     assert.equal(callOutcome("completed", "outbound", 0), "No answer");
