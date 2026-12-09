@@ -13,10 +13,18 @@ const DROP_CONTENT = /<(script|style|iframe|object|embed|template|noscript|svg|m
 const escapeText = (s: string) => s.replace(/&(?!(?:[a-z]+|#\d+|#x[0-9a-f]+);)/gi, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/**
+ * The character a numeric entity names ("&#233;", "&#xe9;"). One that names no character (past U+10FFFF, as mail
+ * from anywhere can carry) becomes U+FFFD, as browsers show it: `String.fromCodePoint` alone throws on those.
+ */
+export function codePoint(n: number) {
+  return Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "\ufffd";
+}
+
 function decodeEntities(s: string) {
   return s
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => codePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_, d) => codePoint(Number(d)))
     .replace(/&colon;/gi, ":")
     .replace(/&tab;/gi, "\t")
     .replace(/&newline;/gi, "\n")

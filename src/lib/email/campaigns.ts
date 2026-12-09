@@ -338,7 +338,11 @@ export async function sendCampaign(campaignId: string, origin: string) {
 /**
  * Claims due campaigns (and stalled sends) with one conditional UPDATE, so
  * overlapping cron runs or a double-clicked "Send now" never send twice, then
- * sends each. Failures go back to draft with the reason shown.
+ * sends each. Failures go back to draft with the reason shown, so whoever
+ * owns the campaign can fix what stopped it and send again: that picks up
+ * with the people who haven't had it (`sendCampaign` skips the rest). A
+ * campaign that stopped part way says so, and can't be deleted
+ * (`campaignWentOut`), since its emails and their delivery reports go with it.
  */
 export async function runDueCampaigns(origin: string, onlyId?: string) {
   const db = await getDb();
@@ -357,7 +361,9 @@ export async function runDueCampaigns(origin: string, onlyId?: string) {
     try {
       results.push({ ...c, sent: (await sendCampaign(c.id, origin)).sent });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const reason = err instanceof Error ? err.message : String(err);
+      const reached = await campaignWentOut(c.id).catch(() => 0);
+      const message = reached ? `${reason} It reached ${reached} ${reached === 1 ? "person" : "people"} before it stopped. Sending again goes only to the rest.` : reason;
       await db.update(campaigns).set({ status: "draft", sendError: message, updatedAt: new Date() }).where(eq(campaigns.id, c.id));
       results.push({ ...c, error: message });
     }
@@ -365,6 +371,17 @@ export async function runDueCampaigns(origin: string, onlyId?: string) {
   return { checkedAt: now.toISOString(), campaigns: results };
 }
 
+/** How many people a campaign has already gone to, by email or text. More than none and it's part of the record. */
+export async function campaignWentOut(campaignId: string) {
+  const db = await getDb();
+  const [row] = await db
+    .select({
+      n: sql<number>`(select count(*) from outbound_emails o where o.campaign_id = ${campaignId})::int + (select count(*) from text_messages t where t.campaign_id = ${campaignId})::int`,
+    })
+    .from(campaigns)
+    .where(eq(campaigns.id, campaignId));
+  return row?.n ?? 0;
+}
 
 // ─── Text campaigns ──────────────────────────────────────────────────────
 

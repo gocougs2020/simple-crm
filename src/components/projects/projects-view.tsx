@@ -18,7 +18,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
 import { projectItemPriorityLabels, projectItemStatuses, projectItemStatusLabels, type ProjectItemStatus } from "@/lib/constants";
-import { dueTone, formatDateOnly } from "@/lib/format";
+import { dueToneOn, formatDateOnly } from "@/lib/format";
 import { progressLabel } from "@/lib/projects/rules";
 import type { ItemDetail, ItemRow, ProjectRow } from "@/lib/projects/service";
 import { rankBetween } from "@/lib/rank";
@@ -554,7 +554,7 @@ function Counts({ item }: { item: ItemRow }) {
 function DueLabel({ dueOn, done }: { dueOn: string | null; done: boolean }) {
   const { workspace } = useApp();
   if (!dueOn) return null;
-  const tone = done ? "neutral" : dueTone(`${dueOn}T23:59:00`, workspace.timezone);
+  const tone = done ? "neutral" : dueToneOn(dueOn, workspace.timezone);
   return (
     <span className={clsx("shrink-0 whitespace-nowrap tabular-nums", tone === "error" ? "font-medium text-error" : tone === "warning" ? "font-medium text-warning" : null)} suppressHydrationWarning>
       {formatDateOnly(dueOn, workspace.timezone)}

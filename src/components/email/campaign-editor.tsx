@@ -99,6 +99,8 @@ export function CampaignEditor({
   const [pending, start] = useTransition();
   const editor = useRef<RichTextHandle>(null);
   const first = useRef(true);
+  /** Counts autosaves, so an older one answering late can't overwrite what a newer one will show. */
+  const saves = useRef(0);
   const tz = workspace.timezone;
 
   // Autosave, debounced. The preview re-renders from the saved HTML.
@@ -109,6 +111,7 @@ export function CampaignEditor({
       return;
     }
     setSaving("saving");
+    const turn = ++saves.current;
     const t = setTimeout(async () => {
       const r = await saveCampaign(campaign.id, {
         name: name || "Untitled campaign",
@@ -120,6 +123,9 @@ export function CampaignEditor({
         replyTo: replyTo.trim(),
         attachmentIds: attachments.map((a) => a.fileId),
       });
+      // Edited again since: that save is on its way, and its answer is the one to show. This one's would say
+      // "Saved" (and offer Send now) while the newer text isn't.
+      if (turn !== saves.current) return;
       if (!r.ok) {
         setSaving("error");
         return void toast.error(r.error);
@@ -186,6 +192,7 @@ export function CampaignEditor({
             <Button
               variant="ghost"
               loading={pending}
+              disabled={saving === "saving"}
               onClick={() =>
                 start(async () => {
                   const r = await sendCampaignTest(campaign.id);

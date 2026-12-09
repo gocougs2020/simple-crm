@@ -77,6 +77,7 @@ export function TextCampaignEditor({
   const [testTo, setTestTo] = useState("");
   const [pending, start] = useTransition();
   const first = useRef(true);
+  const saves = useRef(0);
   const area = useRef<HTMLTextAreaElement>(null);
   const tz = workspace.timezone;
 
@@ -87,8 +88,11 @@ export function TextCampaignEditor({
       return;
     }
     setSaving("saving");
+    const turn = ++saves.current;
     const t = setTimeout(async () => {
       const r = await saveTextCampaign(campaign.id, { name: name || "Untitled text campaign", textBody: body, phoneNumberId: numberId || null, audience, audienceId });
+      // Edited again since: that save's answer is the one to show (see CampaignEditor).
+      if (turn !== saves.current) return;
       if (!r.ok) {
         setSaving("error");
         return void toast.error(r.error);
@@ -142,7 +146,7 @@ export function TextCampaignEditor({
         ) : null}
         {!readOnly ? (
           <>
-            <Button variant="ghost" onClick={() => setTesting(true)} disabled={!body.trim() || !numberId}>
+            <Button variant="ghost" onClick={() => setTesting(true)} disabled={!body.trim() || !numberId || saving === "saving"}>
               Send test
             </Button>
             {campaign.status === "scheduled" ? (

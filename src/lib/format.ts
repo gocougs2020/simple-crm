@@ -129,6 +129,15 @@ export function dueTone(due: DateInput, tz: string, now = new Date()): "error" |
   return "neutral";
 }
 
+/**
+ * Urgency of a date-only due day ("2026-11-15", from a date column), judged by the calendar in the workspace's
+ * time zone. Compared as days, never parsed as a moment: `new Date("2026-11-15T23:59")` is read in whatever zone
+ * the code runs in (UTC on the server, the teammate's own in the browser), which lands on the wrong day for some.
+ */
+export function dueToneOn(dueOn: string, tz: string, now = new Date()) {
+  return dueTone(`${dueOn}T12:00:00Z`, "UTC", new Date(`${dayKey(now, tz)}T12:00:00Z`));
+}
+
 /** Formats "(208) 555-0134" while typing, for US numbers; anything else is left alone. */
 export function formatPhoneInput(v: string) {
   if (/^\+(?!1)/.test(v.trim())) return v;

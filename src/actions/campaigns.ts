@@ -10,7 +10,7 @@ import { ActionError, actionEditor, actionUser } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
 import { audienceSchema } from "@/lib/email/audience-schema";
 import { loadAttachments, resolveAttachments } from "@/lib/email/attachments";
-import { audienceCount, campaignAudience, campaignCreatorEmail, campaignReplyTo, campaignText, renderCampaign, runDueCampaigns } from "@/lib/email/campaigns";
+import { audienceCount, campaignAudience, campaignWentOut, campaignCreatorEmail, campaignReplyTo, campaignText, renderCampaign, runDueCampaigns } from "@/lib/email/campaigns";
 import { campaignRecipients, recipientFilters } from "@/lib/email/delivery";
 import { sendEmail } from "@/lib/email";
 import { escapeHtml, fillMergeTags, fillMergeTagsHtml, mergeValues } from "@/lib/email/merge-tags";
@@ -259,9 +259,12 @@ export async function deleteCampaign(campaignId: string): Promise<Result> {
   return run(async () => {
     await actionEditor();
     const db = await getDb();
+    const id = uuid.parse(campaignId);
+    // A send that stopped part way is a draft again, but what went out is on people's timelines and in its report.
+    if (await campaignWentOut(id)) throw new ActionError("Part of this campaign already went out, so it stays for the record. Send it again to reach the rest.");
     const rows = await db
       .delete(campaigns)
-      .where(and(eq(campaigns.id, uuid.parse(campaignId)), inArray(campaigns.status, ["draft", "scheduled"])))
+      .where(and(eq(campaigns.id, id), inArray(campaigns.status, ["draft", "scheduled"])))
       .returning({ id: campaigns.id });
     if (!rows.length) throw new ActionError("Sent campaigns stay for the record.");
     refresh();

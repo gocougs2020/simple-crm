@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -60,9 +60,22 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
   const [moving, setMoving] = useState<{ id: string; name: string; to: ClientCategory } | null>(null);
   // A stable id keeps dnd-kit's accessibility ids the same on the server and in the browser.
   const dndId = useId();
-  // Server data wins whenever it changes (after a save or someone else's edit).
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- re-sync local board with fresh server data
-  useEffect(() => setCols(group(rows, pipeline)), [rows, pipeline]);
+  // Server data wins whenever it changes (after a save or someone else's edit), except under a card being dragged:
+  // a live refresh then would snap it back mid-drag. What arrived meanwhile is applied when the drag ends.
+  const dragging = useRef(false);
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (dragging.current) return void (waiting.current = true);
+    setCols(group(rows, pipeline));
+  }, [rows, pipeline]);
+  /** The drag is over. True when the board was brought up to date with what arrived during it. */
+  const settle = () => {
+    dragging.current = false;
+    if (!waiting.current) return false;
+    waiting.current = false;
+    setCols(group(rows, pipeline));
+    return true;
+  };
   const zones = moves[category];
   const isZone = (id: string | null) => !!id && id.startsWith("move:");
 
@@ -71,6 +84,7 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
   const active = useMemo(() => (activeId ? Object.values(cols).flat().find((d) => d.client.id === activeId) : null), [activeId, cols]);
 
   const onStart = (e: DragStartEvent) => {
+    dragging.current = true;
     setActiveId(String(e.active.id));
     setOrigin(findCol(String(e.active.id)) ?? null);
   };
@@ -80,11 +94,14 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
     const id = String(e.active.id);
     const overId = e.over ? String(e.over.id) : null;
     if (!overId || isZone(overId)) return;
-    const from = findCol(id);
-    const to = findCol(overId);
-    if (!from || !to || from === to) return;
+    // Worked out from the columns as they are when this applies, not as they were when the pointer moved:
+    // two moves can queue before a render, and the second would look for the card where it no longer is.
     setCols((c) => {
-      const card = c[from].find((d) => d.client.id === id)!;
+      const colOf = (x: string) => (x in c ? x : Object.keys(c).find((k) => c[k].some((d) => d.client.id === x)));
+      const from = colOf(id);
+      const to = colOf(overId);
+      const card = from ? c[from].find((d) => d.client.id === id) : undefined;
+      if (!from || !to || from === to || !card) return c;
       const target = [...c[to]];
       const at = overId === to ? target.length : Math.max(0, target.findIndex((d) => d.client.id === overId));
       target.splice(at, 0, { ...card, client: { ...card.client, stageId: to } });
@@ -96,17 +113,18 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
     const id = String(e.active.id);
     const overId = e.over ? String(e.over.id) : null;
     setActiveId(null);
-    if (!overId) return setCols(group(rows, pipeline));
+    if (!overId) return void (settle(), setCols(group(rows, pipeline)));
 
     if (isZone(overId)) {
       const card = Object.values(cols).flat().find((d) => d.client.id === id);
+      settle();
       setCols(group(rows, pipeline));
       if (card) setMoving({ id, name: card.client.name, to: overId.slice(5) as ClientCategory });
       return;
     }
 
     const col = findCol(id);
-    if (!col) return;
+    if (!col) return void settle();
     let list = cols[col];
     const from = list.findIndex((d) => d.client.id === id);
     const to = overId === col ? list.length - 1 : list.findIndex((d) => d.client.id === overId);
@@ -117,7 +135,11 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
       setCols((c) => ({ ...c, [col]: list }));
     }
     const at = list.findIndex((d) => d.client.id === id);
-    if (col === origin && at === from && from === to) return;
+    // Dropped where it started: nothing to save, so show whatever arrived while it was held.
+    if (col === origin && at === from && from === to) return void settle();
+    // The save refreshes the board, which brings in anything that arrived during the drag too.
+    dragging.current = false;
+    waiting.current = false;
     const r = await moveClient(id, col, { beforeId: list[at - 1]?.client.id ?? null, afterId: list[at + 1]?.client.id ?? null });
     if (!r.ok) {
       setCols(group(rows, pipeline));
@@ -131,7 +153,7 @@ export function ClientsBoard({ rows, pipeline, category }: { rows: ClientRow[]; 
   };
 
   return (
-    <DndContext id={dndId} sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={() => (setActiveId(null), setCols(group(rows, pipeline)))}>
+    <DndContext id={dndId} sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={() => (setActiveId(null), settle(), setCols(group(rows, pipeline)))}>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 lg:px-6 scroll-visible snap-x snap-mandatory lg:snap-none">
         {pipeline.stages.map((s) => {
           const list = cols[s.id] ?? [];

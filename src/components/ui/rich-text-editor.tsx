@@ -112,6 +112,8 @@ export function RichTextEditor({
     setTyping({ query: q.query, from, to: selection.from, top, left });
   };
 
+  /** What the editor last reported through `onChange`, so a `value` that only echoes it back isn't taken for an outside change. */
+  const emitted = useRef(value ?? "");
   // ProseMirror's key handler is set once, so it reads the list through this.
   const menu = useRef<{ open: boolean; people: MentionOption[]; active: number; pick: (m: MentionOption) => void; typing: Typing | null }>({ open: false, people: [], active: 0, pick: () => {}, typing: null });
 
@@ -157,7 +159,9 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor }) => {
-      onChange?.(editor.isEmpty ? "" : editor.getHTML());
+      const html = editor.isEmpty ? "" : editor.getHTML();
+      emitted.current = html;
+      onChange?.(html);
       detect(editor);
     },
     onSelectionUpdate: ({ editor }) => detect(editor),
@@ -214,11 +218,13 @@ export function RichTextEditor({
     [editor],
   );
 
-  // Keep in step when the parent swaps the content (picking an email template).
+  // Keep in step when the parent swaps the content (clearing it after a send, loading other text into the same box).
+  // Typing comes back as the value the editor just reported, which is left alone, so the cursor never moves.
   useEffect(() => {
-    if (editor && value !== undefined && value !== (editor.isEmpty ? "" : editor.getHTML())) editor.commands.setContent(value, { emitUpdate: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only external changes
-  }, [value === "" ? "empty" : null, editor]);
+    if (!editor || value === undefined || value === emitted.current) return;
+    emitted.current = value;
+    if (value !== (editor.isEmpty ? "" : editor.getHTML())) editor.commands.setContent(value, { emitUpdate: false });
+  }, [value, editor]);
 
   return (
     <RichTextFrame
