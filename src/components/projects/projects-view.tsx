@@ -122,8 +122,8 @@ export function ProjectsView({ projects, scope, view, show, q, items, detail }: 
         ) : null}
       </PageHeader>
       <div className="flex min-h-0 flex-1">
-        {/* An open item takes the project list's place, so the page stays two panes wide. */}
-        <nav aria-label="Projects" className={clsx("hidden w-60 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2 py-3 scroll-thin", !detail && "lg:flex")}>
+        {/* Below xl an open item takes the project list's place, so the page stays two panes wide. */}
+        <nav aria-label="Projects" className={clsx("hidden w-60 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2 py-3 scroll-thin", detail ? "xl:flex" : "lg:flex")}>
           <ScopeLink href={hrefFor({ project: "mine", item: null, show: null })} active={scope === "mine"} icon={<UserCircleIcon className="size-4 text-faint" />} label="Assigned to me" />
           <ScopeLink href={hrefFor({ project: "all", item: null })} active={scope === "all"} icon={<QueueListIcon className="size-4 text-faint" />} label="All projects" />
           <p className="mt-3 mb-1 flex items-center justify-between px-2 text-[11px] font-semibold tracking-wide text-faint uppercase">
