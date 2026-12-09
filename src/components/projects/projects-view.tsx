@@ -11,19 +11,18 @@ import { useApp } from "@/components/app-context";
 import { PageHeader } from "@/components/shell/app-shell";
 import { FilterTabs, SearchBox, Toolbar } from "@/components/table/toolbar";
 import { useListParams } from "@/components/table/use-params";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
-import { projectItemStatuses, projectItemStatusLabels, type ProjectItemStatus } from "@/lib/constants";
+import { projectItemPriorityLabels, projectItemStatuses, projectItemStatusLabels, type ProjectItemStatus } from "@/lib/constants";
 import { dueTone, formatDateOnly } from "@/lib/format";
 import { progressLabel } from "@/lib/projects/rules";
 import type { ItemDetail, ItemRow, ProjectRow } from "@/lib/projects/service";
 import { rankBetween } from "@/lib/rank";
-import { DoneCheck, KindIcon, PriorityBadge, StatusChip, StatusDot, StatusMenu } from "./bits";
+import { DoneCheck, KindIcon, StatusChip, StatusDot, StatusMenu } from "./bits";
 import { ItemPanel } from "./item-panel";
 
 /** Which items the page shows: one project's, the viewer's open ones ("mine"), or every project's ("all"). */
@@ -123,7 +122,8 @@ export function ProjectsView({ projects, scope, view, show, q, items, detail }: 
         ) : null}
       </PageHeader>
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Projects" className="hidden w-60 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2 py-3 scroll-thin lg:flex">
+        {/* Below 2xl an open item takes the project list's place, so the page stays two panes wide. */}
+        <nav aria-label="Projects" className={clsx("hidden w-60 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2 py-3 scroll-thin", detail ? "2xl:flex" : "lg:flex")}>
           <ScopeLink href={hrefFor({ project: "mine", item: null, show: null })} active={scope === "mine"} icon={<UserCircleIcon className="size-4 text-faint" />} label="Assigned to me" />
           <ScopeLink href={hrefFor({ project: "all", item: null })} active={scope === "all"} icon={<QueueListIcon className="size-4 text-faint" />} label="All projects" />
           <p className="mt-3 mb-1 flex items-center justify-between px-2 text-[11px] font-semibold tracking-wide text-faint uppercase">
@@ -397,7 +397,7 @@ function List({ items, show, q, scope, names, selected, onOpen, onDrop, onToggle
                     {...target(item.id, status, item.id)}
                     onClick={() => onOpen(item.id)}
                     className={clsx(
-                      "group relative flex cursor-pointer items-center gap-3 border-t border-line px-3 py-2 first:border-t-0 hover:bg-sunken/60",
+                      "group relative flex cursor-pointer items-start gap-3 border-t border-line px-3 py-2 first:border-t-0 hover:bg-sunken/60",
                       selected === item.id && "bg-accent-soft",
                       over === item.id && "shadow-[inset_0_2px_0_var(--accent)]",
                     )}
@@ -408,23 +408,9 @@ function List({ items, show, q, scope, names, selected, onOpen, onDrop, onToggle
                       <button type="button" onClick={(e) => (e.stopPropagation(), onOpen(item.id))} className={clsx("block max-w-full truncate text-left text-[14px] font-medium focus-visible:underline focus-visible:outline-none", item.status === "done" ? "text-muted line-through" : "text-primary")}>
                         {item.title}
                       </button>
-                      <ItemMeta item={item} names={names} />
+                      <ItemFacts item={item} names={names} onStatus={canEdit ? (s) => onStatus(item.id, s) : undefined} />
                     </div>
-                    <PriorityBadge priority={item.priority} className="max-sm:hidden" />
-                    <DueLabel dueOn={item.dueOn} done={item.status === "done"} />
-                    {show !== "done" ? (
-                      <StatusMenu
-                        value={item.status}
-                        onChange={(s) => onStatus(item.id, s)}
-                        disabled={!canEdit}
-                        trigger={
-                          <button type="button" onClick={(e) => e.stopPropagation()} className="max-md:hidden" aria-label={`Stage: ${projectItemStatusLabels[item.status]}. Change it`}>
-                            <StatusChip status={item.status} />
-                          </button>
-                        }
-                      />
-                    ) : null}
-                    <Assignee id={item.assigneeId} />
+                    <Counts item={item} />
                   </li>
                 ))}
               </ul>
@@ -472,15 +458,13 @@ function Board({ items, names, selected, onOpen, onDrop, onToggle, canEdit }: Li
                       {item.title}
                     </button>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-1 flex items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <ItemFacts item={item} names={names} wrap />
+                    </div>
                     <KindIcon kind={item.kind} />
-                    <PriorityBadge priority={item.priority} />
-                    <DueLabel dueOn={item.dueOn} done={item.status === "done"} />
-                    <span className="flex-1" />
                     <Counts item={item} />
-                    <Assignee id={item.assigneeId} />
                   </div>
-                  {names ? <p className="mt-1.5 truncate text-[11.5px] text-muted">{names.get(item.projectId)?.name}</p> : null}
                 </li>
               ))}
             </ul>
@@ -492,15 +476,59 @@ function Board({ items, names, selected, onOpen, onDrop, onToggle, canEdit }: Li
   );
 }
 
-function ItemMeta({ item, names }: { item: ItemRow; names: Map<string, ProjectRow> | null }) {
+/**
+ * The line under an item's title: its stage, then who has it, its priority and
+ * when it's due, in quiet text. In the list the stage is a menu that moves it.
+ */
+function ItemFacts({ item, names, onStatus, wrap }: { item: ItemRow; names: Map<string, ProjectRow> | null; onStatus?: (s: ProjectItemStatus) => void; wrap?: boolean }) {
+  const { member } = useApp();
+  const assignee = member(item.assigneeId);
   const project = names?.get(item.projectId);
-  if (!project && !item.preview && !item.comments && !item.files && !item.links.length) return null;
+  const chip = <StatusChip status={item.status} className="h-5 px-1.5 text-[11px]" />;
+  const facts = [
+    assignee ? (
+      <span key="assignee" className="min-w-0 truncate">
+        <span className="sr-only">Assigned to </span>
+        {assignee.name}
+      </span>
+    ) : null,
+    item.priority !== "none" ? (
+      <span key="priority" className="shrink-0">
+        {projectItemPriorityLabels[item.priority]}
+        <span className="sr-only"> priority</span>
+      </span>
+    ) : null,
+    item.dueOn ? <DueLabel key="due" dueOn={item.dueOn} done={item.status === "done"} /> : null,
+    project ? (
+      <span key="project" className="min-w-0 truncate">
+        {project.emoji ? `${project.emoji} ` : ""}
+        {project.name}
+      </span>
+    ) : null,
+  ].filter((f) => f !== null);
   return (
-    <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-muted">
-      {project ? <span className="shrink-0 font-medium text-secondary">{project.emoji ? `${project.emoji} ` : ""}{project.name}</span> : null}
-      <Counts item={item} />
-      {item.preview ? <span className="min-w-0 truncate">{item.preview}</span> : null}
-    </p>
+    <div className={clsx("mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-[12px] text-faint", wrap && "flex-wrap")}>
+      {onStatus ? (
+        <StatusMenu
+          value={item.status}
+          onChange={onStatus}
+          trigger={
+            <button type="button" onClick={(e) => e.stopPropagation()} className="flex shrink-0 rounded-md" aria-label={`Stage: ${projectItemStatusLabels[item.status]}. Change it`}>
+              {chip}
+            </button>
+          }
+        />
+      ) : (
+        chip
+      )}
+      {facts.map((f, i) => (
+        // The dot travels with what follows it, so a wrapped line never starts with one.
+        <span key={f.key} className="flex min-w-0 items-center gap-1.5">
+          {i ? <span aria-hidden>·</span> : null}
+          {f}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -528,20 +556,8 @@ function DueLabel({ dueOn, done }: { dueOn: string | null; done: boolean }) {
   if (!dueOn) return null;
   const tone = done ? "neutral" : dueTone(`${dueOn}T23:59:00`, workspace.timezone);
   return (
-    <span className={clsx("shrink-0 text-[12px] font-medium whitespace-nowrap tabular-nums", tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : "text-muted")} suppressHydrationWarning>
+    <span className={clsx("shrink-0 whitespace-nowrap tabular-nums", tone === "error" ? "font-medium text-error" : tone === "warning" ? "font-medium text-warning" : null)} suppressHydrationWarning>
       {formatDateOnly(dueOn, workspace.timezone)}
-    </span>
-  );
-}
-
-function Assignee({ id }: { id: string | null }) {
-  const { member } = useApp();
-  const m = member(id);
-  if (!m) return <span className="size-6 shrink-0" aria-hidden />;
-  return (
-    <span title={`Assigned to ${m.name}`} className="shrink-0">
-      <Avatar name={m.name} size="sm" />
-      <span className="sr-only">Assigned to {m.name}</span>
     </span>
   );
 }
