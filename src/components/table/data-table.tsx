@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { ArrowsUpDownIcon, BarsArrowDownIcon, BarsArrowUpIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "@heroicons/react/20/solid";
 import { useListParams } from "./use-params";
 
@@ -22,6 +22,15 @@ export type Column<T> = {
    */
   mobile?: "meta" | "end";
   mobileRender?: (row: T) => ReactNode;
+};
+
+/** Tailwind's `sm` breakpoint: the table shows from here up, the list below it. */
+const WIDE = "(min-width: 640px)";
+const isWide = () => window.matchMedia(WIDE).matches;
+const watchWide = (onChange: () => void) => {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
 };
 
 /**
@@ -73,8 +82,14 @@ export function DataTable<T>({
   const ids = rows.map(rowId);
   // Drop selections that are no longer in the list (after a filter or bulk archive).
   useEffect(() => {
+    // The same set comes back when nothing was dropped (nearly always: nothing is selected), so React skips the re-render.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- prune selection to rows still shown
-    setSelected((s) => new Set([...s].filter((id) => ids.includes(id))));
+    setSelected((s) => {
+      if (!s.size) return s;
+      const shown = new Set(ids);
+      const kept = [...s].filter((id) => shown.has(id));
+      return kept.length === s.size ? s : new Set(kept);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by id list
   }, [ids.join()]);
 
@@ -105,6 +120,9 @@ export function DataTable<T>({
   const listSentinel = useRef<HTMLDivElement>(null);
   const loadMore = paging?.loadMore;
   const wantMore = !!paging?.hasMore && !paging.loading && !paging.error;
+  // Which layout is on screen. Unknown on the server and while hydrating, where both render and CSS shows one;
+  // after that only the one in use stays mounted, so a phone doesn't carry the whole table and a desktop the list.
+  const wide = useSyncExternalStore(watchWide, isWide, () => null);
   useEffect(() => {
     if (!wantMore || !loadMore) return;
     const observers = [
@@ -117,7 +135,7 @@ export function DataTable<T>({
       return [io];
     });
     return () => observers.forEach((io) => io.disconnect());
-  }, [wantMore, loadMore, rows.length]);
+  }, [wantMore, loadMore, rows.length, wide]);
 
   const [title, ...others] = columns;
   const meta = others.filter((c) => c.mobile === "meta");
@@ -144,6 +162,7 @@ export function DataTable<T>({
         </div>
       ) : null}
       {/* Phones: a list, sorted and selected from the row above it. */}
+      {wide !== true ? (
       <div className="sm:hidden">
         {sortable.length || bulk ? (
           <div className="mb-2 flex items-center gap-2">
@@ -238,6 +257,8 @@ export function DataTable<T>({
           </p>
         ) : null}
       </div>
+      ) : null}
+      {wide !== false ? (
       <div ref={scroller} className="table-container hidden max-h-[calc(100dvh-11rem)] sm:block">
         <table className="w-full border-collapse text-left text-[13.5px]">
           <thead className="sticky top-0 z-10 bg-surface shadow-[0_1px_0_var(--border)]">
@@ -320,6 +341,7 @@ export function DataTable<T>({
           </p>
         ) : null}
       </div>
+      ) : null}
       <p className="mt-2 text-fine">
         {paging ? (
           <>

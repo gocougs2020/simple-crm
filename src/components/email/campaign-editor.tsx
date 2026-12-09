@@ -8,7 +8,7 @@ import { saveAudience } from "@/actions/audiences";
 import { saveCampaign, scheduleCampaign, sendCampaignTest, unscheduleCampaign } from "@/actions/campaigns";
 import { listTemplates } from "@/actions/email";
 import { useApp } from "@/components/app-context";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { Button, Spinner } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";

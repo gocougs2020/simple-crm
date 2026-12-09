@@ -2,7 +2,6 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowUpIcon, ChatBubbleLeftEllipsisIcon, ChevronLeftIcon, EllipsisHorizontalIcon, EnvelopeIcon, EnvelopeOpenIcon, ExclamationCircleIcon, MegaphoneIcon, PaperClipIcon, PencilSquareIcon } from "@heroicons/react/20/solid";
 import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
@@ -63,16 +62,9 @@ export function MessagesView({
   filters: Filters;
 }) {
   const { comms, canEdit } = useApp();
-  const router = useRouter();
   const [composing, setComposing] = useState(false);
 
-  // Nothing in the browser polls (the database sleeps between uses); coming back to the tab fetches what arrived.
-  useEffect(() => {
-    if (!configured) return;
-    const onVisible = () => document.visibilityState === "visible" && router.refresh();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [configured, router]);
+  // Coming back to the tab needs nothing here: LiveUpdates checks then, and refreshes this page only if a text or record changed.
 
   if (!configured)
     return (

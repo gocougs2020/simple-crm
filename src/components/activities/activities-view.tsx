@@ -1,11 +1,11 @@
 "use client";
 
 import clsx from "clsx";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { CheckCircleIcon } from "@heroicons/react/24/outline";
 import { deleteActivities, setCompletedMany } from "@/actions/activities";
 import { useApp } from "@/components/app-context";
-import { activityIcons } from "@/components/activity/composer";
+import { activityIcons } from "@/components/activity/activity-icons";
 import { ActivityItem, PlannedItem } from "@/components/activity/timeline";
 import { PageHeader } from "@/components/shell/app-shell";
 import { FilterTabs } from "@/components/table/toolbar";
@@ -65,16 +65,22 @@ export function ActivitiesView({ rows, status }: { rows: ActivityRow[]; status: 
   const today = dayFromToday(tz);
   const tomorrow = dayFromToday(tz, 1);
   const weekEnd = dayFromToday(tz, 7);
-  const groups =
-    status === "todo"
-      ? [
-          { label: "Overdue", tone: "text-error", rows: rows.filter((r) => dayKey(r.activity.dueAt!, tz) < today) },
-          { label: "Today", tone: "text-primary", rows: rows.filter((r) => dayKey(r.activity.dueAt!, tz) === today) },
-          { label: "Tomorrow", tone: "text-primary", rows: rows.filter((r) => dayKey(r.activity.dueAt!, tz) === tomorrow) },
-          { label: "Next 7 days", tone: "text-primary", rows: rows.filter((r) => dayKey(r.activity.dueAt!, tz) > tomorrow && dayKey(r.activity.dueAt!, tz) <= weekEnd) },
-          { label: "Later", tone: "text-primary", rows: rows.filter((r) => dayKey(r.activity.dueAt!, tz) > weekEnd) },
-        ]
-      : [{ label: "", tone: "", rows }];
+  // One pass, each row's day worked out once, and only when the rows change: ticking a checkbox re-renders this.
+  const groups = useMemo(() => {
+    if (status !== "todo") return [{ label: "", tone: "", rows }];
+    const buckets = [
+      { label: "Overdue", tone: "text-error", rows: [] as ActivityRow[] },
+      { label: "Today", tone: "text-primary", rows: [] as ActivityRow[] },
+      { label: "Tomorrow", tone: "text-primary", rows: [] as ActivityRow[] },
+      { label: "Next 7 days", tone: "text-primary", rows: [] as ActivityRow[] },
+      { label: "Later", tone: "text-primary", rows: [] as ActivityRow[] },
+    ];
+    for (const r of rows) {
+      const day = dayKey(r.activity.dueAt!, tz);
+      buckets[day < today ? 0 : day === today ? 1 : day === tomorrow ? 2 : day <= weekEnd ? 3 : 4].rows.push(r);
+    }
+    return buckets;
+  }, [rows, status, tz, today, tomorrow, weekEnd]);
 
   return (
     <>

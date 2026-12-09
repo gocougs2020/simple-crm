@@ -62,6 +62,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // Spreadsheet imports post rows in chunks; keep each chunk well under Vercel's 4.5 MB limit.
     serverActions: { bodySizeLimit: "2mb" },
+    // One package re-exporting every Radix primitive: load only the ones imported (Next does this itself for `@radix-ui/*`-style libraries on its list, not this one).
+    optimizePackageImports: ["radix-ui"],
   },
   // Deals became clients; old links and bookmarks still land in the right place.
   async redirects() {

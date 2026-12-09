@@ -1,0 +1,3 @@
+CREATE INDEX "synced_emails_private_person_idx" ON "synced_emails" USING btree ("person_id","sent_at") WHERE "synced_emails"."status" = 'private' and "synced_emails"."person_id" is not null;--> statement-breakpoint
+CREATE INDEX "synced_emails_private_org_idx" ON "synced_emails" USING btree ("organization_id","sent_at") WHERE "synced_emails"."status" = 'private' and "synced_emails"."organization_id" is not null;--> statement-breakpoint
+CREATE INDEX "synced_emails_private_client_idx" ON "synced_emails" USING btree ("client_id","sent_at") WHERE "synced_emails"."status" = 'private' and "synced_emails"."client_id" is not null;

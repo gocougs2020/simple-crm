@@ -1908,6 +1908,11 @@ export const syncedEmails = pgTable(
     uniqueIndex("synced_emails_account_msg_idx").on(t.accountId, t.externalId),
     index("synced_emails_internet_idx").on(t.internetMessageId),
     index("synced_emails_status_idx").on(t.accountId, t.status),
+    // A record's page lists and counts its viewer's private mail (privateMailOn, privateMailCount in src/lib/microsoft/mail.ts).
+    // Without these it reads every private message in the viewer's mailbox to find the few on that record.
+    index("synced_emails_private_person_idx").on(t.personId, t.sentAt).where(sql`${t.status} = 'private' and ${t.personId} is not null`),
+    index("synced_emails_private_org_idx").on(t.organizationId, t.sentAt).where(sql`${t.status} = 'private' and ${t.organizationId} is not null`),
+    index("synced_emails_private_client_idx").on(t.clientId, t.sentAt).where(sql`${t.status} = 'private' and ${t.clientId} is not null`),
   ],
 );
 

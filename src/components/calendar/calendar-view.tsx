@@ -7,7 +7,7 @@ import { useState, useTransition } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/20/solid";
 import { PhoneIcon, UsersIcon } from "@heroicons/react/24/outline";
 import { savePrefs } from "@/actions/records";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { useApp } from "@/components/app-context";
 import { PageHeader } from "@/components/shell/app-shell";
 import { Avatar } from "@/components/ui/avatar";

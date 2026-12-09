@@ -7,7 +7,7 @@ import { useEffect, useState, useTransition } from "react";
 import { PlusIcon, Squares2X2Icon, TableCellsIcon } from "@heroicons/react/20/solid";
 import { BriefcaseIcon } from "@heroicons/react/24/outline";
 import { assignOwner, savePrefs, setArchived } from "@/actions/records";
-import { Segmented } from "@/components/activity/composer";
+import { Segmented } from "@/components/ui/segmented";
 import { useApp } from "@/components/app-context";
 import { formatCustomValue } from "@/components/records/custom-field-input";
 import { PageHeader } from "@/components/shell/app-shell";

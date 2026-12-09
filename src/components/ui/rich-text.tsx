@@ -41,8 +41,9 @@ export function preloadRichText() {
   return editorModule;
 }
 
-/** Preloads the editor once the browser is idle after the first paint. */
+/** Preloads the editor once the browser is idle after the first paint, unless the device asked to save data: then it loads when a text box is about to open. */
 export function preloadRichTextWhenIdle() {
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return () => {};
   const run = () => void preloadRichText().catch(() => {});
   if (typeof window.requestIdleCallback === "function") {
     const id = window.requestIdleCallback(run, { timeout: 4000 });

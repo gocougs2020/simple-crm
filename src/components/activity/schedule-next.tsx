@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/field";
 import { toast } from "@/components/ui/toast";
 import type { ActivityType } from "@/lib/constants";
 import { dayFromToday, zonedTime } from "@/lib/format";
-import { Segmented } from "./composer";
+import { Segmented } from "@/components/ui/segmented";
 
 /**
  * Every prospect and current client should have a next step. When one doesn't

@@ -34,13 +34,15 @@ async function Billing({ searchParams }: Pick<PageProps<"/billing">, "searchPara
   const dir = pick(one(sp.dir), ["asc", "desc"] as const);
   const tab = one(sp.tab) === "mapping" ? "mapping" : "activity";
   const unmappedFilter: MappingFilter = { mapped: "unmapped" };
-  const [unmappedCustomers, syncedAt] = await Promise.all([countStripeCustomers(unmappedFilter), lastStripeSync()]);
+  // Started here and awaited with the tab's own queries below, so the page is one round of queries, not two.
+  const shared = Promise.all([countStripeCustomers(unmappedFilter), lastStripeSync()]);
+  shared.catch(() => {});
 
   if (tab === "mapping") {
     // Customers nobody has yet come first: that's what this tab is for.
     const mapped = one(sp.mapped) === "all" ? undefined : (pick(one(sp.mapped), ["mapped", "unmapped", "by_hand"] as const) ?? "unmapped");
     const filter: MappingFilter = { q, mapped, account, sort: pick(one(sp.sort), mappingSorts), dir };
-    const [rows, total] = await Promise.all([listStripeCustomers(filter, { limit: billingPageSize }), countStripeCustomers(filter)]);
+    const [[unmappedCustomers, syncedAt], rows, total] = await Promise.all([shared, listStripeCustomers(filter, { limit: billingPageSize }), countStripeCustomers(filter)]);
     return <BillingView connected tab="mapping" accounts={accounts} syncedAt={syncedAt} unmappedCustomers={unmappedCustomers} mapping={{ rows, total, filter, pageSize: billingPageSize }} />;
   }
 
@@ -55,6 +57,6 @@ async function Billing({ searchParams }: Pick<PageProps<"/billing">, "searchPara
     sort: pick(one(sp.sort), activitySorts),
     dir,
   };
-  const [rows, totals] = await Promise.all([listBillingActivity(filter, { limit: billingPageSize }), billingActivityTotals(filter)]);
+  const [[unmappedCustomers, syncedAt], rows, totals] = await Promise.all([shared, listBillingActivity(filter, { limit: billingPageSize }), billingActivityTotals(filter)]);
   return <BillingView connected tab="activity" accounts={accounts} syncedAt={syncedAt} unmappedCustomers={unmappedCustomers} activity={{ rows, totals, filter, pageSize: billingPageSize }} />;
 }
