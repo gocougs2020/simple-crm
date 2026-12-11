@@ -372,6 +372,13 @@
       "when": 1797013267993,
       "tag": "0052_project-comment-files",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797028468755,
+      "tag": "0053_app-logo-and-icon",
+      "breakpoints": true
     }
   ]
 }

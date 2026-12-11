@@ -142,9 +142,8 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-1 px-3 py-4" aria-label="Main">
-      <div className="mb-3 flex items-center gap-2 px-2">
-        <WorkspaceMark name={workspace.name} />
-        <span className="truncate text-[14px] font-semibold text-primary">{workspace.name}</span>
+      <div className="mb-3 flex h-7 items-center gap-2 px-2">
+        <WorkspaceBrand workspace={workspace} />
       </div>
       <button
         type="button"
@@ -204,7 +203,7 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
         Skip to content
       </a>
       <aside className="sticky top-0 hidden h-dvh border-r border-line bg-canvas lg:block">{sidebar}</aside>
-      <PhoneHeader workspace={workspace.name} newMenu={newMenu} />
+      <PhoneHeader workspace={workspace} newMenu={newMenu} />
       <main id="main" className="min-w-0 overflow-x-clip bg-background pb-[var(--shell-bottom)] lg:min-h-dvh">
         {children}
       </main>
@@ -291,8 +290,26 @@ const backTargets: { pattern: RegExp; href: string; label: string }[] = [
   { pattern: /^\/email\/templates\/[^/]+/, href: "/email/templates", label: "Templates" },
 ];
 
-function WorkspaceMark({ name }: { name: string }) {
+type BrandedWorkspace = { name: string; logo: string | null; icon: string | null };
+
+function WorkspaceMark({ name, icon }: { name: string; icon?: string | null }) {
+  // eslint-disable-next-line @next/next/no-img-element -- an uploaded image of unknown size, served as is
+  if (icon) return <img src={icon} alt="" className="size-7 shrink-0 rounded-md object-contain" />;
   return <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-[13px] font-semibold text-accent-foreground">{name.slice(0, 1).toUpperCase()}</span>;
+}
+
+/** The logo uploaded in Settings → Workspace, or the icon (or letter) beside the workspace name. */
+function WorkspaceBrand({ workspace, large }: { workspace: BrandedWorkspace; large?: boolean }) {
+  if (workspace.logo) {
+    // eslint-disable-next-line @next/next/no-img-element -- an uploaded image of unknown size, served as is
+    return <img src={workspace.logo} alt={workspace.name} className={clsx("w-auto max-w-full object-contain object-left", large ? "h-6" : "h-7")} />;
+  }
+  return (
+    <>
+      <WorkspaceMark name={workspace.name} icon={workspace.icon} />
+      <span className={clsx("truncate font-semibold text-primary", large ? "text-[15px]" : "text-[14px]")}>{workspace.name}</span>
+    </>
+  );
 }
 
 /**
@@ -301,7 +318,7 @@ function WorkspaceMark({ name }: { name: string }) {
  * when that page is in the CRM, and opens the list otherwise, so it never
  * leaves the app.
  */
-function PhoneHeader({ workspace, newMenu }: { workspace: string; newMenu: (trigger: ReactNode, align?: "start" | "end") => ReactNode }) {
+function PhoneHeader({ workspace, newMenu }: { workspace: BrandedWorkspace; newMenu: (trigger: ReactNode, align?: "start" | "end") => ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const trail = useRef<string[]>([]);
@@ -328,8 +345,7 @@ function PhoneHeader({ workspace, newMenu }: { workspace: string; newMenu: (trig
         </Link>
       ) : (
         <Link href="/" className="flex min-w-0 items-center gap-2">
-          <WorkspaceMark name={workspace} />
-          <span className="truncate text-[15px] font-semibold text-primary">{workspace}</span>
+          <WorkspaceBrand workspace={workspace} large />
         </Link>
       )}
       <span className="flex-1" />

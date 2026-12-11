@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { decideAuthorization } from "@/actions/oauth";
-import { FormError } from "@/components/auth/auth-frame";
+import { FormError } from "@/components/auth/form-error";
 import { Button } from "@/components/ui/button";
 
 /** The approve/decline step of connecting an agent. On a decision the browser goes back to the app, which may be a website or a desktop app. */
