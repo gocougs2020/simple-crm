@@ -127,7 +127,7 @@ Some jobs take too long for a chat answer: researching a company on the web and 
 
 ### Ways to hand it work
 
-Typing `@` in a note, a reply or the team chat lists the agent first, with a sparkle in place of initials, then teammates, then `@Everyone` (which tells the whole team and never calls on the agent). Picking it puts in `@Agent` (`agent.mentionName`). It's listed for teammates who can edit, where background work is on; text that says `@Agent` is shaded as a tag.
+Typing `@` in a note, a reply or the team chat lists the agent first, with a sparkle in place of initials, then `@Everyone` (which tells the whole team and never calls on the agent), then teammates. Picking it puts in `@Agent` (`agent.mentionName`). It's listed for teammates who can edit, where background work is on; text that says `@Agent` is shaded as a tag.
 
 | How | What happens | Where the answer goes |
 | --- | --- | --- |
