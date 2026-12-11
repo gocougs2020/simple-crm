@@ -22,8 +22,10 @@ import { EmailTabs } from "./email-tabs";
 
 export type TemplateRow = { id: string; name: string; subject: string; body: string; attachments: EmailAttachment[]; shared: boolean; createdBy: string | null };
 
+type Base = "/email/templates" | "/settings/templates";
+
+/** Templates under Email, beside the inbox and campaigns. */
 export function TemplateList({ rows }: { rows: TemplateRow[] }) {
-  const { member } = useApp();
   return (
     <>
       <PageHeader title="Email">
@@ -36,48 +38,80 @@ export function TemplateList({ rows }: { rows: TemplateRow[] }) {
       </PageHeader>
       <EmailTabs />
       <div className="mx-auto max-w-5xl px-4 py-5 lg:px-6">
-        {rows.length ? (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {rows.map((t) => (
-              <li key={t.id}>
-                <Link href={`/email/templates/${t.id}`} className="block h-full rounded-xl border border-line bg-surface p-4 transition-shadow hover:shadow-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-medium text-primary">{t.name}</p>
-                    {!t.shared ? <StatusBadge>Only you</StatusBadge> : null}
-                  </div>
-                  <p className="mt-0.5 truncate text-[13px] text-secondary">{t.subject || "No subject"}</p>
-                  <p className="mt-2 line-clamp-2 text-[12.5px] text-muted">{htmlToText(t.body)}</p>
-                  <p className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
-                    By {member(t.createdBy)?.name ?? "a former teammate"}
-                    {t.attachments.length ? (
-                      <span className="inline-flex items-center gap-0.5">
-                        <PaperClipIcon className="size-3" aria-hidden />
-                        {t.attachments.length} {t.attachments.length === 1 ? "file" : "files"}
-                      </span>
-                    ) : null}
-                  </p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            icon={DocumentDuplicateIcon}
-            title="No templates yet"
-            description="Save emails you send often. Pick one from the Email tab on any record and it fills in the subject and message."
-            action={
-              <Button variant="primary" asChild>
-                <Link href="/email/templates/new">Create a template</Link>
-              </Button>
-            }
-          />
-        )}
+        <TemplateCards rows={rows} base="/email/templates" />
       </div>
     </>
   );
 }
 
-export function TemplateEditor({ template }: { template: TemplateRow | null }) {
+/** The same templates in Settings, where teammates look for things they set up once. */
+export function TemplateSettings({ rows }: { rows: TemplateRow[] }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-section">Email templates</h2>
+          <p className="mt-0.5 max-w-xl text-[13px] text-muted">
+            Emails you send often, ready to pick from the Template menu whenever you write or answer one, from the CRM or your Outlook. Fields like <code className="font-mono text-[12px]">{"{{first_name}}"}</code> fill in for whoever it goes to.
+          </p>
+        </div>
+        {rows.length ? (
+          <Button variant="primary" asChild>
+            <Link href="/settings/templates/new">
+              <PlusIcon />
+              Template
+            </Link>
+          </Button>
+        ) : null}
+      </div>
+      <TemplateCards rows={rows} base="/settings/templates" />
+    </section>
+  );
+}
+
+function TemplateCards({ rows, base }: { rows: TemplateRow[]; base: Base }) {
+  const { member } = useApp();
+  if (!rows.length)
+    return (
+      <EmptyState
+        icon={DocumentDuplicateIcon}
+        title="No templates yet"
+        description="Save emails you send often. Pick one when you write or answer an email and it fills in the subject and message."
+        action={
+          <Button variant="primary" asChild>
+            <Link href={`${base}/new`}>Create a template</Link>
+          </Button>
+        }
+      />
+    );
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2">
+      {rows.map((t) => (
+        <li key={t.id}>
+          <Link href={`${base}/${t.id}`} className="block h-full rounded-xl border border-line bg-surface p-4 transition-shadow hover:shadow-md">
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-medium text-primary">{t.name}</p>
+              <StatusBadge>{t.shared ? "Shared with the team" : "Only you"}</StatusBadge>
+            </div>
+            <p className="mt-0.5 truncate text-[13px] text-secondary">{t.subject || "No subject"}</p>
+            <p className="mt-2 line-clamp-2 text-[12.5px] text-muted">{htmlToText(t.body)}</p>
+            <p className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
+              By {member(t.createdBy)?.name ?? "a former teammate"}
+              {t.attachments.length ? (
+                <span className="inline-flex items-center gap-0.5">
+                  <PaperClipIcon className="size-3" aria-hidden />
+                  {t.attachments.length} {t.attachments.length === 1 ? "file" : "files"}
+                </span>
+              ) : null}
+            </p>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function TemplateEditor({ template, base = "/email/templates" }: { template: TemplateRow | null; base?: Base }) {
   const router = useRouter();
   const { viewer, isAdmin } = useApp();
   const editor = useRef<RichTextHandle>(null);
@@ -94,11 +128,11 @@ export function TemplateEditor({ template }: { template: TemplateRow | null }) {
       const r = await saveTemplate(template?.id ?? null, { name, subject, body, shared, attachmentIds: attachments.map((a) => a.fileId) });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Template saved");
-      router.push("/email/templates");
+      router.push(base);
     });
   return (
-    <div className="mx-auto max-w-3xl px-4 py-5 lg:px-6">
-      <Link href="/email/templates" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-primary">
+    <div className={base === "/settings/templates" ? "max-w-3xl" : "mx-auto max-w-3xl px-4 py-5 lg:px-6"}>
+      <Link href={base} className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-primary">
         <ChevronLeftIcon className="size-4" />
         Templates
       </Link>
@@ -123,7 +157,10 @@ export function TemplateEditor({ template }: { template: TemplateRow | null }) {
           <AttachmentPicker value={attachments} onChange={setAttachments} disabled={!canEdit} onUploadingChange={setUploading} />
           <p className="mt-1.5 text-fine">Sent every time the template is used. You can take them off a single email before sending.</p>
         </div>
-        <Checkbox checked={shared} onChange={(e) => setShared(e.target.checked)} label="Share with the team" disabled={!canEdit} />
+        <div>
+          <Checkbox checked={shared} onChange={(e) => setShared(e.target.checked)} label="Share with the team" disabled={!canEdit} />
+          <p className="mt-1 text-fine">{shared ? "Everyone on the team can use it. Only its author and admins can change it." : "Private: only you can see and use it."}</p>
+        </div>
         <div className="flex items-center gap-2 border-t border-line pt-4">
           {template && canEdit ? (
             <Button
@@ -134,7 +171,7 @@ export function TemplateEditor({ template }: { template: TemplateRow | null }) {
                   if (!confirm(`Delete “${template.name}”?`)) return;
                   const r = await deleteTemplate(template.id);
                   if (!r.ok) return void toast.error(r.error);
-                  router.push("/email/templates");
+                  router.push(base);
                 })
               }
             >
@@ -143,7 +180,7 @@ export function TemplateEditor({ template }: { template: TemplateRow | null }) {
           ) : null}
           <div className="ml-auto flex gap-2">
             <Button variant="ghost" asChild>
-              <Link href="/email/templates">Cancel</Link>
+              <Link href={base}>Cancel</Link>
             </Button>
             <Button variant="primary" loading={pending} onClick={save} disabled={!canEdit || uploading}>
               Save template

@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from "@heroicons/react/20/solid";
-import { emailResponseContext, sendEmailResponse } from "@/actions/email";
+import { emailResponseContext, listTemplates, sendEmailResponse } from "@/actions/email";
 import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/field";
-import { preloadRichText, RichText } from "@/components/ui/rich-text";
+import { preloadRichText, RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
 import type { RespondContext, RespondTarget } from "@/lib/email/respond";
 import { splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
+import { MergeTagMenu } from "./merge-tag-menu";
+import { TemplateMenu, type Template } from "./template-menu";
 
 /** The email being answered and how: what opens the dialog. */
 export type Responding = { target: RespondTarget; mode: RespondMode };
@@ -34,6 +36,14 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [pending, start] = useTransition();
+  const editor = useRef<RichTextHandle>(null);
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  /** The picked template had files, which an answer can't carry. */
+  const [leftFiles, setLeftFiles] = useState(false);
+
+  useEffect(() => {
+    listTemplates().then(setTemplates, () => setTemplates([]));
+  }, []);
 
   useEffect(() => {
     let stale = false;
@@ -102,7 +112,30 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
             {(p) => <Input {...p} type="text" inputMode="email" autoComplete="off" spellCheck={false} value={cc} onChange={(e) => setCc(e.target.value)} placeholder="name@company.com, …" />}
           </Field>
           <Field label="Subject">{(p) => <Input {...p} value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />}</Field>
-          <RichText value={body} onChange={setBody} onSubmit={send} minHeight={160} placeholder={mode === "forward" ? "Add a message (optional)" : "Write your reply"} />
+          <RichText
+            handle={editor}
+            value={body}
+            onChange={setBody}
+            onSubmit={send}
+            minHeight={160}
+            placeholder={mode === "forward" ? "Add a message (optional)" : "Write your reply"}
+            actions={
+              <>
+                <TemplateMenu
+                  templates={templates}
+                  className="h-7"
+                  onPick={(t) => {
+                    // The subject stays: it's what keeps the answer in its conversation.
+                    setBody(t.body);
+                    editor.current?.setContent(t.body);
+                    setLeftFiles(t.attachments.length > 0);
+                  }}
+                />
+                <MergeTagMenu onInsert={(t) => editor.current?.insert(`{{${t}}}`)} className="h-7" />
+              </>
+            }
+          />
+          {leftFiles ? <p className="text-fine">{"This template's attachments aren't included: a reply or forward can't add files. Send a new email from the record to include them."}</p> : null}
           <p className="text-fine">{goesAlong(context, mode)}</p>
         </div>
       )}

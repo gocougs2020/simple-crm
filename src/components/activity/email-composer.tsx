@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { DocumentDuplicateIcon, PlusIcon, XMarkIcon } from "@heroicons/react/20/solid";
+import { PlusIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { myEmailSignature } from "@/actions/accounts";
 import { listTemplates, sendRecordEmail } from "@/actions/email";
 import { listSendingInboxes } from "@/actions/inbox";
@@ -11,7 +11,7 @@ import { Checkbox, Input, Kbd, Select } from "@/components/ui/field";
 import { useApp } from "@/components/app-context";
 import { AttachmentPicker } from "@/components/email/attachment-picker";
 import { MergeTagMenu } from "@/components/email/merge-tag-menu";
-import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
+import { TemplateMenu, type Template } from "@/components/email/template-menu";
 import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import type { EmailAttachment } from "@/db/schema";
@@ -21,7 +21,6 @@ import type { Links } from "./composer";
 import { PeopleChips, type Contact } from "./people-picker";
 
 export type EmailRecipient = { personId: string; name: string; email: string | null };
-type Template = Awaited<ReturnType<typeof listTemplates>>[number];
 type SendingInbox = Awaited<ReturnType<typeof listSendingInboxes>>[number];
 type Signature = Awaited<ReturnType<typeof myEmailSignature>>;
 
@@ -190,31 +189,17 @@ export function EmailComposer({
             Cc
           </button>
         ) : null}
-        <Menu>
-          <MenuTrigger asChild>
-            <Button size="sm" variant="ghost" className="h-7 shrink-0" disabled={!templates?.length}>
-              <DocumentDuplicateIcon />
-              Template
-            </Button>
-          </MenuTrigger>
-          <MenuContent className="max-h-72 w-64 overflow-auto">
-            <MenuLabel>Use a template</MenuLabel>
-            {templates?.map((t) => (
-              <MenuItem
-                key={t.id}
-                onSelect={() => {
-                  setSubject(t.subject);
-                  setBody(t.body);
-                  editor.current?.setContent(t.body);
-                  // The template's files come along; anything already attached stays.
-                  setAttachments((list) => [...list, ...t.attachments.filter((a) => !list.some((x) => x.fileId === a.fileId))]);
-                }}
-              >
-                <span className="truncate">{t.name}</span>
-              </MenuItem>
-            ))}
-          </MenuContent>
-        </Menu>
+        <TemplateMenu
+          templates={templates}
+          className="h-7 shrink-0"
+          onPick={(t) => {
+            setSubject(t.subject);
+            setBody(t.body);
+            editor.current?.setContent(t.body);
+            // The template's files come along; anything already attached stays.
+            setAttachments((list) => [...list, ...t.attachments.filter((a) => !list.some((x) => x.fileId === a.fileId))]);
+          }}
+        />
       </div>
       {showCc ? (
         <div className="flex items-start gap-2 text-[13px]">

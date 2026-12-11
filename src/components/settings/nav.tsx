@@ -11,6 +11,7 @@ const items = [
   { href: "/settings/profile", label: "Profile", admin: false },
   { href: "/settings/notifications", label: "Notifications", admin: false },
   { href: "/settings/accounts", label: "Email and calendar", admin: false },
+  { href: "/settings/templates", label: "Email templates", admin: false },
   { href: "/settings/team", label: "Team", admin: false },
   { href: "/settings/agent", label: appConfig.agent.name, admin: false },
   { href: "/settings/api", label: "API and MCP", admin: false },
@@ -39,16 +40,20 @@ export function SettingsNav() {
     <nav ref={ref} aria-label="Settings" className="-mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:flex-col md:px-0 [scrollbar-width:none]">
       {items
         .filter((i) => isAdmin || !i.admin)
-        .map((i) => (
-          <Link
-            key={i.href}
-            href={i.href}
-            aria-current={pathname === i.href ? "page" : undefined}
-            className={clsx("shrink-0 rounded-md px-2.5 py-1.5 text-[13.5px] font-medium pointer-coarse:px-3 pointer-coarse:py-2", pathname === i.href ? "bg-accent-soft text-primary" : "text-secondary hover:bg-sunken hover:text-primary")}
-          >
-            {i.label}
-          </Link>
-        ))}
+        .map((i) => {
+          // A section's own pages (a template being edited) keep it lit.
+          const current = pathname === i.href || pathname.startsWith(`${i.href}/`);
+          return (
+            <Link
+              key={i.href}
+              href={i.href}
+              aria-current={current ? "page" : undefined}
+              className={clsx("shrink-0 rounded-md px-2.5 py-1.5 text-[13.5px] font-medium pointer-coarse:px-3 pointer-coarse:py-2", current ? "bg-accent-soft text-primary" : "text-secondary hover:bg-sunken hover:text-primary")}
+            >
+              {i.label}
+            </Link>
+          );
+        })}
     </nav>
   );
 }
