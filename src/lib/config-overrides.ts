@@ -34,6 +34,7 @@ const ENUMS: Readonly<Record<string, readonly string[]>> = {
   "layout.defaultClientsView": ["board", "table"],
   "agent.chatReasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],
   "agent.summaryReasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],
+  "agent.titleReasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],
   "agent.background.reasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],
   "agent.background.researchReasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],
   "agent.fileReasoning": ["provider-default", "none", "minimal", "low", "medium", "high"],

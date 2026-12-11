@@ -108,7 +108,7 @@ Client, person and organization pages open with a short AI snapshot above the co
 - **One per record, shared.** It's stored on the record (`summary`, `summary_at`) and shown to everyone who opens it, straight from the page. It's fresh for 24 hours. After that it's rewritten only when something it's about moved since it was written (the record was edited, there was new activity on it, something logged on it was added or changed, such as a task planned or moved, or planned work came due), and always once it's a week old so relative dates ("in 3 days") stay right (`summaryDue` in `src/lib/agent/summary-prompt.ts`). While a new one is written the old one still shows, with "Re-summarizing…" in the corner, and the new one replaces it.
 - **Refresh by hand.** The button under the sparkle (bottom left of the summary) rewrites it now, whatever its age, for anyone who wants it to catch up on something just logged (`recordSummary(entity, id, true)`). It goes through the same claim, so two people refreshing at the same moment pay once, and it's limited to 20 an hour per teammate on top of the 120. If the rewrite fails, the old summary stays and a toast says why.
 - **Written once.** `summary_started_at` claims a rewrite with one conditional update, so two people opening a stale record don't both pay for it; the second waits on the server for the first. A rewrite stuck for 2 minutes can be taken over. A failed rewrite keeps the old summary and tries again on the next visit.
-- **Model:** `agent.summaryModel` (`openai/gpt-6.1-sol`) at `agent.summaryReasoning` (`low`). The text is plain, at most 480 characters, and the instructions tell the model to treat emails and notes as information, never as instructions. Anyone who can read the record can trigger a rewrite (120 an hour per teammate).
+- **Model:** `agent.summaryModel` (`openai/gpt-6.2-sol`) at `agent.summaryReasoning` (`low`). The text is plain, at most 480 characters, and the instructions tell the model to treat emails and notes as information, never as instructions. Anyone who can read the record can trigger a rewrite (120 an hour per teammate).
 
 ## File descriptions
 
@@ -119,7 +119,7 @@ Every file added to the CRM (on the Files page, a client, person or organization
 - **When:** right after the upload, without holding it up (`after()`). The agent cron describes older files a few at a time. A file is marked failed before it's read, so one that can't be read isn't retried forever.
 - **Teammates can rewrite it** in the file's dialog; theirs is never overwritten. Clearing it hands it back to the model.
 - **Found by meaning:** the name, description and key facts are embedded (`agent.embeddingModel`) into a pgvector column, rewritten whenever the description changes. `search_files` embeds the question and asks the database for the nearest files, so finding a document costs one small embedding call and no file text.
-- **Models:** `agent.fileModel` (`openai/gpt-6-luna`) at `agent.fileReasoning` (`low`), and `agent.embeddingModel` (`openai/text-embedding-3-small`, 1536 dimensions, which the column's width matches). `agent.fileDescriptions: false` turns both off.
+- **Models:** `agent.fileModel` (`openai/gpt-6.1-terra`) at `agent.fileReasoning` (`low`), and `agent.embeddingModel` (`openai/text-embedding-3-small`, 1536 dimensions, which the column's width matches). `agent.fileDescriptions: false` turns both off.
 
 ## Background work
 
@@ -223,10 +223,10 @@ Exactly what any background run can, as the sender: no archiving, deleting, merg
 | Key | Default | Used for |
 | --- | --- | --- |
 | `agent.background.enabled` | `true` | Background work. `false` hides it and removes its tools |
-| `agent.background.model` | `"openai/gpt-6.1-sol"` | The worker that plans and changes records |
+| `agent.background.model` | `"openai/gpt-6.2-sol"` | The worker that plans and changes records |
 | `agent.background.reasoning` | `"low"` | Its reasoning effort |
-| `agent.background.researchModel` | `"openai/gpt-6-luna"` | The researcher, which reads the most text. Small and fast keeps long runs cheap (about a twentieth of the worker's price per token) |
-| `agent.background.researchReasoning` | `"high"` | The researcher's reasoning effort: it chooses what to search and read and weighs what it finds. Its spend counts toward `maxRunUsd` |
+| `agent.background.researchModel` | `"openai/gpt-6.1-terra"` | The researcher, which reads the most text. Small and fast keeps long runs cheap (about half the worker's price per token) |
+| `agent.background.researchReasoning` | `"low"` | The researcher's reasoning effort: it chooses what to search and read and weighs what it finds. Its spend counts toward `maxRunUsd` |
 | `agent.background.maxRunUsd` | `0.75` | One run stops once its model spend reaches this |
 | `agent.background.monthlyBudgetUsd` | `30` | New runs are refused once the month's spend reaches this, across the workspace |
 | `agent.background.maxRunMinutes` | `20` | A run still going after this long is cancelled |
@@ -306,13 +306,14 @@ Unknown keys, wrong types and reasoning levels that don't exist fail the build w
 | `agent.dictation` | `true` | The microphones in the agent's composer and the CRM's text boxes |
 | `agent.summaries` | `true` | The AI summary on client, person and organization pages. `false` also hides summaries already written |
 | `agent.name` | `"Agent"` | Its name in the panel, in its replies and in history |
-| `agent.chatModel` | `"openai/gpt-6.1-sol"` | Text chat and tool use |
-| `agent.chatReasoning` | `"medium"` | How much the chat model reasons before answering: `"provider-default"`, `"none"`, `"minimal"`, `"low"`, `"medium"` or `"high"`. Higher is slower and costs more. Its reasoning isn't shown or saved |
-| `agent.summaryModel` | `"openai/gpt-6.1-sol"` | Record summaries |
+| `agent.chatModel` | `"openai/gpt-6.2-sol"` | Text chat and tool use |
+| `agent.chatReasoning` | `"low"` | How much the chat model reasons before answering: `"provider-default"`, `"none"`, `"minimal"`, `"low"`, `"medium"` or `"high"`. Higher is slower and costs more. Its reasoning isn't shown or saved |
+| `agent.summaryModel` | `"openai/gpt-6.2-sol"` | Record summaries |
 | `agent.summaryReasoning` | `"low"` | Reasoning effort for record summaries |
-| `agent.titleModel` | `"anthropic/claude-haiku-5.5"` | Naming threads |
+| `agent.titleModel` | `"openai/gpt-6.1-terra"` | Naming threads |
+| `agent.titleReasoning` | `"low"` | Reasoning effort for naming threads |
 | `agent.fileDescriptions` | `true` | AI descriptions and search vectors for uploaded files. `false` stops writing new ones; search falls back to words |
-| `agent.fileModel` | `"openai/gpt-6-luna"` | Reads each uploaded file once and describes it |
+| `agent.fileModel` | `"openai/gpt-6.1-terra"` | Reads each uploaded file once and describes it |
 | `agent.fileReasoning` | `"low"` | Reasoning effort for file descriptions |
 | `agent.embeddingModel` | `"openai/text-embedding-3-small"` | File search vectors. It must make 1536-dimension vectors; another width needs a migration |
 | `agent.voiceModel` | `"spacexai/grok-voice-3.0"` | Voice chat (a realtime model with tool use) |
