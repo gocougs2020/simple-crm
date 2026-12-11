@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import dynamic from "next/dynamic";
 import { createContext, useContext, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
+import { useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import type { MentionOption } from "./mention-menu";
 
@@ -22,6 +23,8 @@ export type RichTextProps = {
   dictation?: boolean;
   /** Teammates "@" offers (useMentionOptions), for text that notifies whoever it mentions: notes and replies. */
   mentions?: MentionOption[];
+  /** Shown inside the box under the text, like the files that go with it. */
+  footer?: ReactNode;
 };
 
 const loadEditor = () => import("./rich-text-editor");
@@ -61,15 +64,17 @@ const Editor = dynamic(() => import("./rich-text-editor").then((m) => m.RichText
   ssr: false,
   loading: function Loading() {
     const p = useContext(Pending);
+    const speak = useDictationOn() && !!p.dictation;
     return (
       <RichTextFrame
         className={p.className}
         toolbar={p.toolbar ?? true}
         tools={null}
         actions={p.actions}
-        dictation={p.dictation ? <Dictation onText={() => {}} disabled /> : null}
+        dictation={speak ? <Dictation onText={() => {}} disabled /> : null}
         placeholder={p.placeholder}
         minHeight={p.minHeight ?? 88}
+        footer={p.footer}
       >
         {null}
       </RichTextFrame>
@@ -82,7 +87,7 @@ const Editor = dynamic(() => import("./rich-text-editor").then((m) => m.RichText
  * purpose: bold, italic, lists and links. ⌘/Ctrl+Enter submits.
  *
  * The toolbar sits above the text; `actions` (like "Insert field") sit at
- * its right end. `dictation` adds a microphone there: what's said is
+ * its right end, and `footer` sits under the text inside the box. `dictation` adds a microphone there: what's said is
  * transcribed and goes in at the cursor, or at the end if nobody has placed
  * one in the text yet.
  *
@@ -127,6 +132,7 @@ export function RichTextFrame({
   dictation,
   placeholder,
   minHeight,
+  footer,
   children,
 }: {
   className?: string;
@@ -136,6 +142,7 @@ export function RichTextFrame({
   dictation: ReactNode;
   placeholder?: string;
   minHeight: number;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -157,6 +164,7 @@ export function RichTextFrame({
           {placeholder ?? "Write something…"}
         </div>
       )}
+      {footer ? <div className="border-t border-line px-3 py-2.5">{footer}</div> : null}
     </div>
   );
 }

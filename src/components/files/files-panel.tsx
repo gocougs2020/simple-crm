@@ -20,10 +20,10 @@ export function useUploader(links: UploadPlace) {
   const { services } = useApp();
   const router = useRouter();
   const [uploads, setUploads] = useState<{ name: string; pct: number }[]>([]);
-  /** `extra` adds links for this upload only, like the activity a file is attached to. */
-  const run = async (list: FileList | File[], extra?: FileLinks) => {
+  /** `extra` adds links for this upload only, like the activity a file is attached to. Resolves to how many uploaded. */
+  const run = async (list: FileList | File[], extra?: UploadPlace) => {
     const files = [...list];
-    if (!files.length) return;
+    if (!files.length) return 0;
     setUploads(files.map((f) => ({ name: f.name, pct: 0 })));
     let ok = 0;
     for (const [i, f] of files.entries()) {
@@ -39,6 +39,7 @@ export function useUploader(links: UploadPlace) {
       toast.success(ok === 1 ? `${files.find((_, i) => i === 0)?.name} uploaded` : `${ok} files uploaded`);
       router.refresh();
     }
+    return ok;
   };
   return { uploads, run };
 }

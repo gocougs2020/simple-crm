@@ -427,11 +427,25 @@ export const ProjectItem = z.object({
   updatedAt: ts,
 });
 
+const ProjectAttachment = z.object({ id: uuid, name: z.string(), size: z.number(), contentType: z.string(), url: z.string() });
+
 export const ProjectItemDetail = ProjectItem.extend({
   body: z.string().nullable().describe("The description, sanitized HTML."),
   bodyText: z.string().nullable().describe("The description as plain text."),
-  commentList: z.array(z.object({ id: uuid, author: ref.nullable(), via: z.string().nullable().describe("The key or app it came through."), body: z.string().describe("Sanitized HTML."), bodyText: z.string(), createdAt: ts })).describe("Oldest first."),
-  attachments: z.array(z.object({ id: uuid, name: z.string(), size: z.number(), contentType: z.string(), url: z.string() })),
+  commentList: z
+    .array(
+      z.object({
+        id: uuid,
+        author: ref.nullable(),
+        via: z.string().nullable().describe("The key or app it came through."),
+        body: z.string().describe("Sanitized HTML. Empty when the comment is only files."),
+        bodyText: z.string(),
+        createdAt: ts,
+        attachments: z.array(ProjectAttachment).describe("Files posted with the comment."),
+      }),
+    )
+    .describe("Oldest first."),
+  attachments: z.array(ProjectAttachment).describe("Files attached to the description."),
 });
 
 export const ContextTopic = z.object({

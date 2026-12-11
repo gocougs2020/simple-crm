@@ -23,9 +23,9 @@ export async function POST(request: Request) {
   const problem = fileProblem(file.name, file.size, file.type);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   const id = z.uuid().nullable();
-  const sent = id.array().safeParse(["personId", "organizationId", "clientId", "activityId", "folderId", "projectItemId", "contextEntryId"].map((k) => form.get(k) || null));
+  const sent = id.array().safeParse(["personId", "organizationId", "clientId", "activityId", "folderId", "projectItemId", "projectCommentId", "contextEntryId"].map((k) => form.get(k) || null));
   if (!sent.success) return NextResponse.json({ error: "That record link isn't valid." }, { status: 400 });
-  const [personId, organizationId, clientId, activityId, folderId, projectItemId, contextEntryId] = sent.data;
+  const [personId, organizationId, clientId, activityId, folderId, projectItemId, projectCommentId, contextEntryId] = sent.data;
   const name = cleanFileName(file.name);
   const pathname = `${crypto.randomUUID()}${path.extname(name).slice(0, 12)}`;
   try {
@@ -44,6 +44,7 @@ export async function POST(request: Request) {
       folderId,
       origin,
       projectItemId,
+      projectCommentId,
       contextEntryId,
     });
     return NextResponse.json({ id: row.id });

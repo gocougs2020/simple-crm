@@ -2,7 +2,8 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Database } from "@/db";
+import { withTransaction } from "@/db/transaction";
 import type { EntityType } from "@/lib/constants";
 import { actorUserId, assertCan, can, stamp, type Actor } from "@/lib/crm/actor";
 import { uploadLinks } from "@/lib/crm/activities";
@@ -10,6 +11,7 @@ import { recordEvents, touch } from "@/lib/crm/events";
 import { fileRow, onAnyRecord, recordsFor } from "@/lib/crm/files";
 import { ActionError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { cleanFileName, fileProblem } from "@/lib/files";
+import { MAX_ITEM_ATTACHMENTS } from "@/lib/projects/rules";
 import { bytesUploadInput, fileRecordInput, type FileRecordInput } from "@/lib/crm/schemas";
 export { bytesUploadInput, fileRecordInput, type FileRecordInput };
 import { MAX_API_FILE_BYTES } from "@/lib/api/body";
@@ -186,9 +188,13 @@ export async function deleteFile(a: Actor, fileId: string) {
   ]);
 }
 
-/** The history entry on the project item or context entry a file is attached to, if any. */
-function attachmentEvents(on: { projectItemId: string | null; contextEntryId: string | null }, action: "file_added" | "file_deleted", data: { name: string; fileId: string }, a: Actor) {
-  if (on.projectItemId) return [{ entityType: "project_item" as const, entityId: on.projectItemId, action, data, ...stamp(a) }];
+/**
+ * The history entry on the project item or context entry a file is attached
+ * to, if any. A comment's file says which comment, so the item's history
+ * shows it with the comment rather than as a line of its own.
+ */
+function attachmentEvents(on: { projectItemId: string | null; projectCommentId?: string | null; contextEntryId: string | null }, action: "file_added" | "file_deleted", data: { name: string; fileId: string }, a: Actor) {
+  if (on.projectItemId) return [{ entityType: "project_item" as const, entityId: on.projectItemId, action, data: on.projectCommentId ? { ...data, commentId: on.projectCommentId } : data, ...stamp(a) }];
   if (on.contextEntryId) return [{ entityType: "context_entry" as const, entityId: on.contextEntryId, action, data, ...stamp(a) }];
   return [];
 }
@@ -225,6 +231,8 @@ export const uploadInput = z.object({
   origin: z.enum(["chat", "project", "context"]).nullable().optional(),
   /** With origin "project": the item it's attached to. */
   projectItemId: z.uuid().nullable().optional(),
+  /** With projectItemId: the comment it goes with. Without one it's attached to the item's description. */
+  projectCommentId: z.uuid().nullable().optional(),
   /** With origin "context": the entry it's attached to. */
   contextEntryId: z.uuid().nullable().optional(),
 });
@@ -236,8 +244,19 @@ async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
   if (data.origin === "project") {
     const [item] = data.projectItemId ? await db.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, data.projectItemId)) : [];
     if (!item) throw new ActionError("That item was deleted. Upload the file to another one.");
+    let commentId: string | null = null;
+    if (data.projectCommentId) {
+      const [c] = await db
+        .select({ id: schema.projectComments.id, userId: schema.projectComments.userId })
+        .from(schema.projectComments)
+        .where(and(eq(schema.projectComments.id, data.projectCommentId), eq(schema.projectComments.itemId, item.id)));
+      if (!c) throw new ActionError("That comment was deleted. Post the file in a new one.");
+      // A comment's files are part of what its author said.
+      if (c.userId !== actorUserId(a)) throw new ForbiddenError("You can attach files to your own comments.");
+      commentId = c.id;
+    }
     await db.update(schema.projectItems).set({ updatedAt: new Date() }).where(eq(schema.projectItems.id, item.id));
-    return { projectItemId: item.id, contextEntryId: null };
+    return { projectItemId: item.id, projectCommentId: commentId, contextEntryId: null };
   }
   if (data.origin === "context") {
     const [entry] = data.contextEntryId ? await db.select({ id: schema.contextEntries.id, createdBy: schema.contextEntries.createdBy }).from(schema.contextEntries).where(eq(schema.contextEntries.id, data.contextEntryId)) : [];
@@ -245,9 +264,18 @@ async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
     // Attaching changes the entry, so it follows the entry's own rule (updateEntry): its author, or an admin.
     if (entry.createdBy !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("Only whoever added this entry, or an admin, can attach files to it.");
     await db.update(schema.contextEntries).set({ updatedAt: new Date() }).where(eq(schema.contextEntries.id, entry.id));
-    return { projectItemId: null, contextEntryId: entry.id };
+    return { projectItemId: null, projectCommentId: null, contextEntryId: entry.id };
   }
-  return { projectItemId: null, contextEntryId: null };
+  return { projectItemId: null, projectCommentId: null, contextEntryId: null };
+}
+
+/** The description and each comment hold MAX_ITEM_ATTACHMENTS files at most. Run with the item's row locked (saveUpload). */
+async function assertRoom(db: Database, itemId: string, commentId: string | null) {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(files)
+    .where(and(eq(files.projectItemId, itemId), commentId ? eq(files.projectCommentId, commentId) : isNull(files.projectCommentId), isNull(files.deletedAt)));
+  if (n >= MAX_ITEM_ATTACHMENTS) throw new ActionError(commentId ? `A comment can hold ${MAX_ITEM_ATTACHMENTS} files at most.` : `A description can hold ${MAX_ITEM_ATTACHMENTS} attachments at most. Remove one to add another.`);
 }
 
 /** Records a file whose bytes were just stored (in Blob, or on disk locally). */
@@ -266,22 +294,32 @@ export async function saveUpload(a: Actor, input: UploadInput) {
   if (!userId) throw new ActionError("Uploads need a teammate behind them.");
   const db = await getDb();
   // Each upload is registered once (a unique index on the URL): a second row on the same stored bytes could later delete them out from under the first.
-  const [row] = await db
-    .insert(files)
-    .values({
-      url: data.url,
-      pathname: data.pathname,
-      size: data.size,
-      contentType: data.contentType || "application/octet-stream",
-      ...linked,
-      folderId: folder?.id ?? null,
-      origin: data.origin ?? null,
-      ...on,
-      name: cleanFileName(data.name),
-      uploadedBy: userId,
-    })
-    .onConflictDoNothing({ target: files.url })
-    .returning({ id: files.id });
+  const insert = (t: Database) =>
+    t
+      .insert(files)
+      .values({
+        url: data.url,
+        pathname: data.pathname,
+        size: data.size,
+        contentType: data.contentType || "application/octet-stream",
+        ...linked,
+        folderId: folder?.id ?? null,
+        origin: data.origin ?? null,
+        ...on,
+        name: cleanFileName(data.name),
+        uploadedBy: userId,
+      })
+      .onConflictDoNothing({ target: files.url })
+      .returning({ id: files.id });
+  const itemId = on.projectItemId;
+  // Two uploads at once could both find room for the last file, so a project upload counts and adds with its item's row locked.
+  const [row] = itemId
+    ? await withTransaction(async (t) => {
+        await t.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, itemId)).for("update");
+        await assertRoom(t, itemId, on.projectCommentId);
+        return insert(t);
+      })
+    : await insert(db);
   if (!row) throw new ActionError("That upload was already added. Upload the file again.");
   await touch(linked);
   // A project item's or context entry's history says what was attached, which also refreshes pages that have it open.

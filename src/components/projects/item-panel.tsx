@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
-import { ArrowTopRightOnSquareIcon, EllipsisHorizontalIcon, LinkIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/20/solid";
+import clsx from "clsx";
+import { useRef, useState, useTransition, type DragEvent, type RefObject } from "react";
+import { ArrowTopRightOnSquareIcon, EllipsisHorizontalIcon, LinkIcon, PaperClipIcon, TrashIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { addComment, deleteComment, deleteItem, updateItem } from "@/actions/projects";
 import { useApp } from "@/components/app-context";
 import { Attachments, pastedFiles, type AttachmentsHandle } from "@/components/files/attachments";
+import { useUploader } from "@/components/files/files-panel";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
@@ -14,16 +16,16 @@ import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import { projectItemKindLabels, projectItemKinds, projectItemPriorities, projectItemPriorityLabels, projectItemStatusLabels, type ProjectItemStatus } from "@/lib/constants";
 import { formatDateOnly, formatDateTime, formatFull } from "@/lib/format";
-import { itemPath, mayDeleteItem, MAX_ITEM_TITLE } from "@/lib/projects/rules";
+import { itemPath, mayDeleteItem, MAX_ITEM_ATTACHMENTS, MAX_ITEM_TITLE, type ItemLink } from "@/lib/projects/rules";
 import type { ItemDetail, ItemHistory, ProjectRow } from "@/lib/projects/service";
 import { linkSource } from "@/lib/context/rules";
 import { StatusChip, StatusMenu } from "./bits";
 
 /**
  * One item beside the list (full screen on a phone): its title, stage,
- * assignee, kind, priority, due date and project, then its description,
- * links and attachments, then comments and history in one thread. Every
- * field saves on its own as it changes.
+ * assignee, kind, priority, due date and project, then its description (with
+ * its links and attachments in the same box), then comments and history in
+ * one thread, newest first. Every field saves on its own as it changes.
  */
 export function ItemPanel({ item, projects, onClose }: { item: ItemDetail; projects: ProjectRow[]; onClose: () => void }) {
   const { canEdit, team, viewer } = useApp();
@@ -182,11 +184,7 @@ export function ItemPanel({ item, projects, onClose }: { item: ItemDetail; proje
           </dd>
         </dl>
 
-        <Description item={item} onSave={(body) => save({ body }, "Description saved")} />
-        <Links item={item} onSave={(links) => save({ links })} />
-        <div className="mt-5">
-          <Attachments handle={attachments} files={item.fileList} place={{ origin: "project", projectItemId: item.id }} canAdd={canEdit} />
-        </div>
+        <Description item={item} files={attachments} onSave={(body) => save({ body }, "Description saved")} onLinks={(links) => save({ links })} />
         <Thread item={item} />
       </div>
       {canEdit ? <CommentBox itemId={item.id} /> : null}
@@ -223,110 +221,168 @@ function Title({ item, onSave }: { item: ItemDetail; onSave: (title: string) => 
   );
 }
 
-function Description({ item, onSave }: { item: ItemDetail; onSave: (body: string | null) => void }) {
+/** Drag-and-drop of files onto an area: whether files are over it, and the handlers that take them. */
+function useFileDrop(enabled: boolean, onFiles: (files: File[]) => void) {
+  const [over, setOver] = useState(false);
+  return {
+    over,
+    handlers: {
+      onDragOver: (e: DragEvent) => {
+        if (!enabled || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      },
+      onDragLeave: (e: DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false),
+      onDrop: (e: DragEvent) => {
+        setOver(false);
+        if (!enabled || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        onFiles([...e.dataTransfer.files]);
+      },
+    },
+  };
+}
+
+/** The paperclip in a text box's toolbar. */
+function AttachButton({ onClick, disabled, label }: { onClick: () => void; disabled?: boolean; label: string }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className="inline-flex size-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-secondary disabled:opacity-50" aria-label={label} title={label}>
+      <PaperClipIcon className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+/**
+ * The description: its text, then the links and files that go with it, all in
+ * one box. Links go in the text (the toolbar's link button); files go in with
+ * the paperclip, by dropping them on the box or by pasting a screenshot, while
+ * editing or any time after, up to MAX_ITEM_ATTACHMENTS.
+ */
+function Description({ item, files, onSave, onLinks }: { item: ItemDetail; files: RefObject<AttachmentsHandle | null>; onSave: (body: string | null) => void; onLinks: (links: ItemLink[]) => void }) {
   const { canEdit } = useApp();
   const mentions = useMentionOptions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.body ?? "");
+  const full = item.fileList.length >= MAX_ITEM_ATTACHMENTS;
+  const attachLabel = full ? `${MAX_ITEM_ATTACHMENTS} attachments at most. Remove one to add another` : "Attach files";
+  const drop = useFileDrop(canEdit, (list) => files.current?.upload(list));
+  const edit = () => (setDraft(item.body ?? ""), setEditing(true));
+  const save = () => (onSave(draft || null), setEditing(false));
+
+  const extras = (
+    <>
+      <LinkList links={item.links} onRemove={canEdit ? (url) => onLinks(item.links.filter((x) => x.url !== url)) : undefined} />
+      <Attachments
+        handle={files}
+        header={false}
+        files={item.fileList}
+        place={{ origin: "project", projectItemId: item.id }}
+        canAdd={canEdit}
+        max={MAX_ITEM_ATTACHMENTS}
+        empty={editing ? `Drop files or paste a screenshot here, or use the paperclip. Up to ${MAX_ITEM_ATTACHMENTS}.` : null}
+      />
+    </>
+  );
+  const hasExtras = item.links.length > 0 || item.fileList.length > 0;
+
   return (
-    <section className="mt-5">
-      <div className="mb-1.5 flex items-center justify-between">
+    <section
+      aria-label="Description"
+      className={clsx("mt-5 rounded-lg", drop.over && "bg-accent-soft ring-2 ring-accent")}
+      {...drop.handlers}
+      onPaste={(e) => {
+        // A screenshot pasted while writing goes with the description, not into the text.
+        if (!canEdit) return;
+        const list = pastedFiles(e);
+        if (!list.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        files.current?.upload(list);
+      }}
+    >
+      <div className="mb-1.5 flex items-center justify-between gap-1">
         <h3 className="text-label">Description</h3>
-        {canEdit && !editing && item.body ? (
-          <Button size="sm" variant="ghost" className="-mr-2" onClick={() => (setDraft(item.body ?? ""), setEditing(true))}>
-            Edit
-          </Button>
+        {canEdit && !editing ? (
+          <div className="-mr-2 flex items-center gap-0.5">
+            <AttachButton onClick={() => files.current?.pick()} disabled={full} label={attachLabel} />
+            {item.body ? (
+              <Button size="sm" variant="ghost" onClick={edit}>
+                Edit
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {editing ? (
         <>
-          <RichText value={draft} onChange={setDraft} autoFocus mentions={mentions} minHeight={120} placeholder="What it is, why it matters, how to check it's done" onSubmit={() => (onSave(draft || null), setEditing(false))} />
+          <RichText
+            value={draft}
+            onChange={setDraft}
+            autoFocus
+            mentions={mentions}
+            minHeight={120}
+            dictation
+            actions={<AttachButton onClick={() => files.current?.pick()} disabled={full} label={attachLabel} />}
+            placeholder="What it is, why it matters, how to check it's done"
+            onSubmit={save}
+            footer={extras}
+          />
           <div className="mt-2 flex justify-end gap-2">
             <Button size="sm" onClick={() => setEditing(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" onClick={() => (onSave(draft || null), setEditing(false))}>
+            <Button size="sm" variant="primary" onClick={save}>
               Save
             </Button>
           </div>
         </>
-      ) : item.body ? (
-        <div className="prose-crm text-[13.5px]" dangerouslySetInnerHTML={{ __html: item.body }} />
-      ) : canEdit ? (
-        <button type="button" onClick={() => (setDraft(""), setEditing(true))} className="w-full rounded-md border border-dashed border-line px-3 py-2.5 text-left text-[13px] text-faint hover:border-line-strong hover:text-muted">
-          Add a description: what it is, steps to reproduce, what done looks like
-        </button>
       ) : (
-        <p className="text-[13px] text-muted">No description.</p>
+        <>
+          {item.body ? (
+            <div className="prose-crm text-[13.5px]" dangerouslySetInnerHTML={{ __html: item.body }} />
+          ) : canEdit ? (
+            <button type="button" onClick={edit} className="w-full rounded-md border border-dashed border-line px-3 py-2.5 text-left text-[13px] text-faint hover:border-line-strong hover:text-muted">
+              Add a description: what it is, steps to reproduce, what done looks like. Links and files go in here too.
+            </button>
+          ) : !hasExtras ? (
+            <p className="text-[13px] text-muted">No description.</p>
+          ) : null}
+          {/* Always mounted, so the paperclip, a drop or a paste can add a file with nothing attached yet. */}
+          <div className={clsx(hasExtras && "mt-3 border-t border-line pt-3")}>{extras}</div>
+        </>
       )}
     </section>
   );
 }
 
-function Links({ item, onSave }: { item: ItemDetail; onSave: (links: { url: string; label: string | null }[]) => void }) {
-  const { canEdit } = useApp();
-  const [adding, setAdding] = useState(false);
-  const [url, setUrl] = useState("");
-  const [label, setLabel] = useState("");
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    if (!url.trim()) return;
-    onSave([...item.links, { url: url.trim(), label: label.trim() || null }]);
-    setUrl("");
-    setLabel("");
-    setAdding(false);
-  };
-  if (!canEdit && !item.links.length) return null;
+/**
+ * Web addresses kept on the item outside its text: ones added before links
+ * went into the description, and ones the API or agent adds. New links from
+ * the browser go in the text.
+ */
+function LinkList({ links, onRemove }: { links: ItemLink[]; onRemove?: (url: string) => void }) {
+  if (!links.length) return null;
   return (
-    <section className="mt-5">
-      <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-label">Links</h3>
-        {canEdit && !adding ? (
-          <Button size="sm" variant="ghost" className="-mr-2" onClick={() => setAdding(true)}>
-            <PlusIcon />
-            Add link
-          </Button>
-        ) : null}
-      </div>
-      {item.links.length ? (
-        <ul className="flex flex-col">
-          {item.links.map((l) => (
-            <li key={l.url} className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-sunken">
-              <ArrowTopRightOnSquareIcon className="size-4 shrink-0 text-faint" aria-hidden />
-              <a href={l.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[13px] font-medium text-primary hover:underline">
-                {l.label ?? l.url.replace(/^https?:\/\/(www\.)?/, "")}
-              </a>
-              <span className="shrink-0 text-[12px] text-muted">{linkSource(l.url)}</span>
-              {canEdit ? (
-                <button type="button" onClick={() => onSave(item.links.filter((x) => x.url !== l.url))} className="rounded-full p-0.5 text-faint opacity-0 group-hover:opacity-100 hover:text-error focus:opacity-100 pointer-coarse:opacity-100" aria-label={`Remove the link to ${l.label ?? l.url}`}>
-                  <XMarkIcon className="size-4" />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : !adding ? (
-        <p className="text-[12.5px] text-muted">A pull request, a design, a doc: anything that goes with it.</p>
-      ) : null}
-      {adding ? (
-        <form onSubmit={add} className="mt-1 flex flex-col gap-2 rounded-md border border-line p-2 sm:flex-row">
-          <Input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/…" aria-label="Web address" className="h-8 flex-[2] text-[13px]" />
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (optional)" aria-label="Label" maxLength={120} className="h-8 flex-1 text-[13px]" />
-          <div className="flex gap-2">
-            <Button size="sm" type="submit" variant="primary">
-              Add
-            </Button>
-            <Button size="sm" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : null}
-    </section>
+    <ul className="mb-2 flex flex-col" aria-label="Links">
+      {links.map((l) => (
+        <li key={l.url} className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-sunken">
+          <ArrowTopRightOnSquareIcon className="size-4 shrink-0 text-faint" aria-hidden />
+          <a href={l.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[13px] font-medium text-primary hover:underline">
+            {l.label ?? l.url.replace(/^https?:\/\/(www\.)?/, "")}
+          </a>
+          <span className="shrink-0 text-[12px] text-muted">{linkSource(l.url)}</span>
+          {onRemove ? (
+            <button type="button" onClick={() => onRemove(l.url)} className="rounded-full p-0.5 text-faint opacity-0 group-hover:opacity-100 hover:text-error focus:opacity-100 pointer-coarse:opacity-100" aria-label={`Remove the link to ${l.label ?? l.url}`}>
+              <XMarkIcon className="size-4" />
+            </button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** Comments and history in one thread, oldest first. */
+/** Comments and history in one thread, newest first. */
 function Thread({ item }: { item: ItemDetail }) {
   const { member, workspace, viewer, isAdmin, canEdit } = useApp();
   const tz = workspace.timezone;
@@ -334,7 +390,7 @@ function Thread({ item }: { item: ItemDetail }) {
   const entries = [
     ...item.commentList.map((c) => ({ kind: "comment" as const, at: new Date(c.createdAt).getTime(), c })),
     ...item.history.flatMap((h) => (describe(h, member) ? [{ kind: "event" as const, at: new Date(h.createdAt).getTime(), h }] : [])),
-  ].sort((a, b) => a.at - b.at);
+  ].sort((a, b) => b.at - a.at);
   return (
     <section className="mt-6">
       <h3 className="mb-2 text-label">Activity</h3>
@@ -377,7 +433,12 @@ function Thread({ item }: { item: ItemDetail }) {
                     </button>
                   ) : null}
                 </p>
-                <div className="prose-crm mt-0.5 rounded-lg bg-sunken px-3 py-2 text-[13.5px]" dangerouslySetInnerHTML={{ __html: e.c.body }} />
+                {e.c.body ? <div className="prose-crm mt-0.5 rounded-lg bg-sunken px-3 py-2 text-[13.5px]" dangerouslySetInnerHTML={{ __html: e.c.body }} /> : null}
+                {e.c.files.length ? (
+                  <div className="mt-1.5">
+                    <Attachments header={false} files={e.c.files} place={{ origin: "project", projectItemId: item.id, projectCommentId: e.c.id }} canAdd={canEdit && e.c.userId === viewer.id} max={MAX_ITEM_ATTACHMENTS} empty={null} />
+                  </div>
+                ) : null}
               </div>
             </li>
           ),
@@ -391,6 +452,8 @@ function Thread({ item }: { item: ItemDetail }) {
 /** A history entry as a sentence after the teammate's name, or null for ones not worth showing. */
 function describe(h: ItemHistory, member: (id: string | null) => { name: string } | undefined): string | null {
   if (h.action === "created") return "added this";
+  // A comment's files show with the comment.
+  if (h.data.commentId) return null;
   if (h.action === "file_added") return `attached ${String(h.data.name ?? "a file")}`;
   if (h.action === "file_deleted") return `removed ${String(h.data.name ?? "a file")}`;
   if (h.action !== "updated") return null;
@@ -423,29 +486,88 @@ function describe(h: ItemHistory, member: (id: string | null) => { name: string 
   return said.length ? said.join(", ") : null;
 }
 
+/**
+ * Writes a comment: text (typed or dictated), files (the paperclip, a drop or
+ * a pasted screenshot), or both. The comment is posted first, then its files
+ * are uploaded with its id.
+ */
 function CommentBox({ itemId }: { itemId: string }) {
   const mentions = useMentionOptions();
   const editor = useRef<RichTextHandle>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploader = useUploader({ origin: "project", projectItemId: itemId });
   const [body, setBody] = useState("");
+  const [attached, setAttached] = useState<File[]>([]);
   const [pending, start] = useTransition();
+  const attach = (list: File[]) => {
+    const room = MAX_ITEM_ATTACHMENTS - attached.length;
+    if (list.length > room) toast.error(`A comment can hold ${MAX_ITEM_ATTACHMENTS} files at most. ${room ? "The rest weren't added." : "Remove one to add another."}`);
+    if (room > 0) setAttached((a) => [...a, ...list.slice(0, room)]);
+  };
+  const drop = useFileDrop(true, attach);
+  const ready = !!body.trim() || attached.length > 0;
   const post = () => {
-    if (!body.trim() || pending) return;
+    if (!ready || pending) return;
     start(async () => {
-      const r = await addComment(itemId, body);
+      const r = await addComment(itemId, body, attached.length > 0);
       if (!r.ok) return void toast.error(r.error);
+      if (attached.length) {
+        const ok = await uploader.run(attached, { projectCommentId: r.data.id });
+        // Nothing to say and nothing uploaded: take the empty comment back, and keep the files to try again.
+        if (!ok && !body.trim()) {
+          await deleteComment(r.data.id);
+          return;
+        }
+      }
       editor.current?.clear();
       setBody("");
+      setAttached([]);
     });
   };
   // Clear of the agent button in the corner on desktop, as the team chat composer is.
   return (
-    <div className="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pr-[5.25rem]">
-      <RichText handle={editor} value={body} onChange={setBody} onSubmit={post} mentions={mentions} toolbar={false} minHeight={44} placeholder="Comment, or @mention a teammate" />
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="hidden text-fine sm:inline">⌘ Enter to post</span>
-        <Button size="sm" variant="primary" onClick={post} loading={pending} disabled={!body.trim()}>
-          Comment
+    <div
+      className={clsx("border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pr-[5.25rem]", drop.over && "bg-accent-soft")}
+      {...drop.handlers}
+      onPaste={(e) => {
+        const list = pastedFiles(e);
+        if (!list.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        attach(list);
+      }}
+    >
+      <RichText handle={editor} value={body} onChange={setBody} onSubmit={post} mentions={mentions} toolbar={false} dictation minHeight={44} placeholder="Comment, or @mention a teammate" />
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          attach([...(e.target.files ?? [])]);
+          e.target.value = "";
+        }}
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" className="-ml-2 h-7" onClick={() => picker.current?.click()} disabled={attached.length >= MAX_ITEM_ATTACHMENTS}>
+          <PaperClipIcon />
+          Attach
         </Button>
+        {attached.map((f, i) => (
+          <span key={`${f.name}-${i}`} className="inline-flex h-7 max-w-48 items-center gap-1 rounded-full border border-line bg-sunken pr-1 pl-2.5 text-[12px] text-secondary">
+            <span className="truncate">{f.name}</span>
+            <button type="button" onClick={() => setAttached((list) => list.filter((_, j) => j !== i))} className="rounded-full p-0.5 text-faint hover:text-primary" aria-label={`Don't attach ${f.name}`}>
+              <XMarkIcon className="size-3.5" />
+            </button>
+          </span>
+        ))}
+        {uploader.uploads.length ? <span className="text-[12px] text-muted">Uploading {uploader.uploads.length === 1 ? uploader.uploads[0].name : `${uploader.uploads.length} files`}…</span> : null}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="hidden text-fine sm:inline">⌘ Enter to post</span>
+          <Button size="sm" variant="primary" onClick={post} loading={pending} disabled={!ready}>
+            Comment
+          </Button>
+        </div>
       </div>
     </div>
   );

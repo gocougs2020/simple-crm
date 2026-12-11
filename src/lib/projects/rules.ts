@@ -12,6 +12,8 @@ export const MAX_PROJECT_NAME = 80;
 export const MAX_ITEM_TITLE = 200;
 export const MAX_ITEM_LINKS = 20;
 export const MAX_COMMENT_LENGTH = 20_000;
+/** Files an item's description holds, and files one comment holds. */
+export const MAX_ITEM_ATTACHMENTS = 10;
 
 export type ItemLink = { url: string; label: string | null };
 

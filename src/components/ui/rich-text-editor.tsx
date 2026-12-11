@@ -9,6 +9,7 @@ import { Plugin, PluginKey, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { BoldIcon, ItalicIcon, LinkIcon, ListBulletIcon, NumberedListIcon } from "@heroicons/react/20/solid";
+import { useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import { findMentions, matchMentions } from "@/lib/crm/mentions";
 import { mentionQuery } from "@/lib/chat/format";
@@ -72,6 +73,7 @@ export function RichTextEditor({
   actions,
   dictation,
   mentions,
+  footer,
 }: RichTextProps) {
   /** Whether the teammate has put the cursor somewhere in the text (clicked, tabbed in, or typed). */
   const placed = useRef(false);
@@ -81,6 +83,8 @@ export function RichTextEditor({
   /** The "@" the teammate closed the list on with Escape: it stays closed until they type another. */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const lastTyped = useRef<string | null>(null);
+  // Off on the deployment: no microphone, and no empty toolbar row kept for one.
+  const speak = useDictationOn() && !!dictation;
   const people = useMemo(() => (typing && mentions ? matchMentions(mentions, typing.query) : []), [typing, mentions]);
   const open = !!typing && people.length > 0 && dismissed !== typing.from;
 
@@ -226,9 +230,10 @@ export function RichTextEditor({
       toolbar={toolbar}
       tools={editor ? <Toolbar editor={editor} /> : null}
       actions={actions}
-      dictation={dictation ? <Dictation onText={insertSpoken} disabled={!editor} /> : null}
+      dictation={speak ? <Dictation onText={insertSpoken} disabled={!editor} /> : null}
       placeholder={placeholder}
       minHeight={minHeight}
+      footer={footer}
     >
       {editor ? <EditorContent editor={editor} /> : null}
       <div ref={frame} className="pointer-events-none absolute inset-0" aria-hidden />
@@ -258,10 +263,24 @@ function Toolbar({ editor }: { editor: Editor }) {
         className={btn(editor.isActive("link"))}
         onClick={() => {
           if (editor.isActive("link")) return editor.chain().focus().unsetLink().run();
-          const href = window.prompt("Link to");
-          if (href) editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+          const typed = window.prompt("Link to")?.trim();
+          if (!typed) return;
+          // "github.com/acme" means the website, not a page of this app.
+          const href = /^([a-z][\w+.-]*:|\/|#)/i.test(typed) ? typed : `https://${typed}`;
+          // With no text selected, the address goes in as the link's text.
+          if (editor.state.selection.empty) {
+            editor
+              .chain()
+              .focus()
+              .insertContent([
+                { type: "text", text: href.replace(/^https?:\/\/(www\.)?/, ""), marks: [{ type: "link", attrs: { href } }] },
+                { type: "text", text: " " },
+              ])
+              .run();
+          } else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
         }}
-        aria-label="Link"
+        aria-label={editor.isActive("link") ? "Remove link" : "Add link"}
+        title={editor.isActive("link") ? "Remove link" : "Add link"}
       >
         <LinkIcon className="size-4" />
       </button>
