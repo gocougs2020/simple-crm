@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { ActionError, type User } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
@@ -8,7 +8,7 @@ import { touch, touchPeople } from "@/lib/crm/events";
 import type { Links } from "@/lib/crm/match";
 import { setActivityPeople } from "@/lib/crm/service/activities";
 import { emailFrom, fromAs, getResend, inEmailScope, sendEmail } from "@/lib/email";
-import { escapeHtml, fillMergeTags, fillMergeTagsHtml, mergeValues, type MergeValues } from "@/lib/email/merge-tags";
+import { escapeHtml, fillMergeTagsHtml, mergeValues, type MergeValues } from "@/lib/email/merge-tags";
 import { creditSender, InboxError, must, syncThread } from "@/lib/email/inbox";
 import { outlookSignature, workspaceSignature } from "@/lib/email/signature";
 import { microsoftConfigured } from "@/lib/microsoft/config";
@@ -234,13 +234,14 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
   }
   const loaded = await loadOriginal(input.target, user);
   const channel = await channelFor(loaded, user);
-  // Fields from a template ({{first_name}}) fill in for the first person it's to.
+  // Fields from a template ({{first_name}}) fill in for the first person it's to, in the message the teammate wrote only: never the quoted original.
   const values = await mergeValuesFor(to[0], loaded.links, user);
   const html = fillMergeTagsHtml(sanitizeHtml(input.body), values);
   const written = !!htmlToText(html);
   if (!written && mode !== "forward") throw new ActionError("Write a reply first.");
   const message = written ? html : "";
-  const subject = fillMergeTags(input.subject.replace(/[\r\n]+/g, " ").trim(), values) || respondSubject(loaded.original.subject, mode);
+  // The subject is sent as written: it's inherited from the other side's email, so a tag in it must never pull CRM data into the answer.
+  const subject = input.subject.replace(/[\r\n]+/g, " ").trim() || respondSubject(loaded.original.subject, mode);
 
   if (channel.kind === "inbox") {
     const { inboxId, threadId, emailId } = channel.inbox;
@@ -331,23 +332,32 @@ export async function sendResponse(user: User, input: RespondInput): Promise<{ c
 }
 
 /**
- * What merge fields fill in with for an answer: the CRM person with the first
- * To address (the record's own person when they share it), and the sender.
- * An address nobody in the CRM has leaves the fields to their fallbacks.
+ * What merge fields fill in with for an answer: the CRM person the first To
+ * address belongs to, and the sender. The record's own person wins when the
+ * address is theirs, then whoever has it as their main address, then whoever
+ * has it as one of their other addresses. An address nobody in the CRM has
+ * leaves the fields to their fallbacks.
  */
 async function mergeValuesFor(address: string, links: Links, user: User): Promise<MergeValues> {
   const db = await getDb();
+  const lower = address.toLowerCase();
   const matches = await db
     .select({ person: people, organizationName: schema.organizations.name, ownerName: users.name })
     .from(people)
     .leftJoin(schema.organizations, eq(schema.organizations.id, people.organizationId))
     .leftJoin(users, eq(users.id, people.ownerId))
-    .where(and(isNull(people.archivedAt), eq(sql`lower(${people.email})`, address.toLowerCase())))
-    .limit(5);
-  const row = matches.find((m) => m.person.id === links.personId) ?? matches[0];
+    .where(
+      and(
+        isNull(people.archivedAt),
+        or(eq(sql`lower(${people.email})`, lower), sql`exists (select 1 from jsonb_array_elements_text(${people.otherEmails}) o(email) where lower(o.email) = ${lower})`),
+      ),
+    )
+    .limit(20);
+  const row = matches.find((m) => m.person.id === links.personId) ?? matches.find((m) => m.person.email?.toLowerCase() === lower) ?? matches[0];
   if (!row) return mergeValues({ email: address }, user);
   const [client] = links.clientId ? await db.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, links.clientId)) : [];
-  return mergeValues({ ...row.person, organizationName: row.organizationName, ownerName: row.ownerName, clientName: client?.name }, user);
+  // {{email}} is the address this is going to, which may be one of their other ones.
+  return mergeValues({ ...row.person, email: address, organizationName: row.organizationName, ownerName: row.ownerName, clientName: client?.name }, user);
 }
 
 /** The sent reply or forward on the original's records, like any email sent from a record. */
