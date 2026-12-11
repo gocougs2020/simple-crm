@@ -70,6 +70,7 @@ describe("mentioning everyone", () => {
   it("mentions every active teammate, as if each were named", () => {
     assert.deepEqual(mentionedTeammates("Heads up @everyone: new pricing", team), ["sam", "ada", "ada2"]);
     assert.deepEqual(mentionedTeammates("@Everyone, see above", team), ["sam", "ada", "ada2"]);
+    assert.deepEqual(mentionedTeammates("@EVERYONE see above", team), ["sam", "ada", "ada2"]);
   });
 
   it("is its own word, not an email address or a longer name", () => {

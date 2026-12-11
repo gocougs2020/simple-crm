@@ -29,7 +29,7 @@ function agentOption(): MentionOption {
   };
 }
 
-/** "@everyone", as the @ list offers it: the whole team, shown with the workspace's initials. */
+/** "@Everyone", as the @ list offers it: the whole team, shown with the workspace's initials. */
 function everyoneOption(workspace: string): MentionOption {
   return { id: EVERYONE_MENTION_ID, name: EVERYONE_MENTION, email: "", role: "everyone", title: workspace, active: true, insert: `@${EVERYONE_MENTION}`, aliases: [EVERYONE_MENTION], everyone: true };
 }
@@ -37,7 +37,7 @@ function everyoneOption(workspace: string): MentionOption {
 /**
  * Who an "@" can mention: the agent first, where it can take work from this teammate (background work is
  * on and they can edit), then the active teammates other than the viewer, alphabetically, then
- * "@everyone" when there's anyone else to tell.
+ * "@Everyone" when there's anyone else to tell.
  */
 export function useMentionOptions(): MentionOption[] {
   const { team, viewer, services, canEdit, workspace } = useApp();
