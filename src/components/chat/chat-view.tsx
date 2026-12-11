@@ -253,7 +253,6 @@ function MessageList({ messages, team, viewerId, highlight, onReply }: { message
               team={team}
               mine={m.userId === viewerId && !m.via}
               own={m.userId === viewerId && !m.via?.agent}
-              mentionsMe={m.mentions.includes(viewerId)}
               highlight={highlight === m.id}
               onReply={() => onReply(m)}
             />
@@ -276,7 +275,6 @@ function Message({
   team,
   mine,
   own,
-  mentionsMe,
   highlight,
   onReply,
 }: {
@@ -287,7 +285,6 @@ function Message({
   mine: boolean;
   /** From the viewer (typed here or through their key or app): shown on the right. */
   own: boolean;
-  mentionsMe: boolean;
   highlight: boolean;
   onReply: () => void;
 }) {
@@ -315,7 +312,6 @@ function Message({
         "group relative -mx-2 flex gap-3 rounded-lg px-2 transition-colors",
         own && "flex-row-reverse",
         grouped ? "py-0.5" : "mt-2 pt-1.5 pb-0.5",
-        mentionsMe && !own && "bg-warning-surface/60 shadow-[inset_2px_0_0_var(--warning)]",
         highlight && "bg-accent-soft",
       )}
     >
@@ -374,7 +370,7 @@ function Message({
                   {s.text}
                 </span>
               ) : s.kind === "mention" ? (
-                <Link key={i} href={`/team/${s.userId}`} className={clsx("rounded px-0.5 font-medium hover:underline", s.userId === viewer.id ? "bg-warning-surface text-warning" : "bg-mention-surface text-mention")}>
+                <Link key={i} href={`/team/${s.userId}`} className={clsx("rounded px-0.5 font-medium hover:underline", s.userId === viewer.id ? "bg-mention-me-surface font-semibold text-mention-me" : "bg-mention-surface text-mention")}>
                   {s.text}
                 </Link>
               ) : s.kind === "link" && s.href.startsWith("/") ? (

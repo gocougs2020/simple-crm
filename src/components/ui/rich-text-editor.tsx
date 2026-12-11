@@ -213,8 +213,11 @@ export function RichTextEditor({
             insert: (html: string) => editor.chain().focus().insertContent(html).run(),
             setContent: (html: string) => editor.commands.setContent(html, { emitUpdate: true }),
             isEmpty: () => editor.isEmpty,
+            dictate: insertSpoken,
           }
         : null) as RichTextHandle,
+    // insertSpoken reads only `editor` and the `placed` ref, so a handle made for this editor stays right.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [editor],
   );
 

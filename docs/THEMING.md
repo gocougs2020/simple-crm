@@ -90,6 +90,7 @@ Edit [`src/styles/theme.css`](../src/styles/theme.css) for every deployment of y
 | `--border`, `--border-strong`, `--ring` | Lines and focus |
 | `--success`, `--warning`, `--error`, `--info`, `--neutral` (+ `-surface`, `-border`) | Status badges. Keep their meaning; adjust shades if needed |
 | `--mention`, `--mention-surface` | A teammate's "@" mention: the light blue behind their name while typing a note or chat message, and in sent chat messages |
+| `--mention-me`, `--mention-me-surface` | Your own name "@" mentioned in a chat message: yellow, so it stands apart from mentions of others. Only the name is marked, not the whole message |
 | `--note-surface`, `--note-border` | The soft yellow behind a pinned entry on a timeline: its icon and its card |
 | `--product-talentscout`, `--product-corecruit`, `--product-thirdpool`, `--product-hiringcenter`, `--product-vra` (+ `-surface`, `-border`) | The product badges on the Clients table and board, one hue per product line |
 | `--toast-success-icon` | The check in a success toast (it sits on a dark background) |

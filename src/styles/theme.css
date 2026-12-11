@@ -62,6 +62,9 @@
   /* A teammate "@" mentioned: the light blue behind their name, in the text box and in chat. */
   --mention: #1e40af;
   --mention-surface: #dbeafe;
+  /* "@" you: your own name in a teammate's message, in yellow so it stands apart from other mentions. */
+  --mention-me: #713f12;
+  --mention-me-surface: #fde047;
 
   /* Pinned: the soft yellow that marks a pinned entry (its icon and card) on a timeline. */
   --note-surface: #fefce8;
