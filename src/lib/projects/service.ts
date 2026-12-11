@@ -59,8 +59,9 @@ export type ItemRow = {
   /** The description, as plain text and cut short, for lists. */
   preview: string;
 };
-export type ItemComment = { id: string; body: string; userId: string | null; via: string | null; createdAt: Date };
+export type ItemComment = { id: string; body: string; userId: string | null; via: string | null; createdAt: Date; files: ItemFile[] };
 export type ItemHistory = { id: string; action: string; data: Record<string, unknown>; userId: string | null; createdAt: Date };
+/** `fileList` is what's attached to the description; each comment carries its own `files`. */
 export type ItemDetail = ItemRow & { body: string | null; viaKey: string | null; commentList: ItemComment[]; fileList: ItemFile[]; history: ItemHistory[] };
 
 // ─── Reading ─────────────────────────────────────────────────────────────
@@ -161,13 +162,13 @@ export async function listItems(a: Actor | null, filter: ItemFilter): Promise<It
   return (await selectItems(and(...where), f.limit ?? 500)).map(toRow);
 }
 
-/** One item with its description, comments, attachments and history, oldest first. */
+/** One item with its description and its attachments, comments (each with its files) and history, oldest first. */
 export async function getItem(id: string): Promise<ItemDetail> {
   const db = await getDb();
   const itemId = z.uuid().parse(id);
   const [row] = await selectItems(eq(projectItems.id, itemId), 1);
   if (!row) throw new NotFoundError("That item was deleted, or its project was archived.");
-  const [[meta], commentList, fileList, history] = await Promise.all([
+  const [[meta], comments, allFiles, history] = await Promise.all([
     db.select({ viaKey: schema.apiKeys.name }).from(projectItems).leftJoin(schema.apiKeys, eq(schema.apiKeys.id, projectItems.apiKeyId)).where(eq(projectItems.id, itemId)),
     db
       .select({ id: projectComments.id, body: projectComments.body, userId: projectComments.userId, via: schema.apiKeys.name, createdAt: projectComments.createdAt })
@@ -183,16 +184,19 @@ export async function getItem(id: string): Promise<ItemDetail> {
       .orderBy(asc(schema.events.createdAt))
       .limit(200),
   ]);
+  const strip = (f: ItemFile & { commentId: string | null }): ItemFile => ({ id: f.id, name: f.name, size: f.size, contentType: f.contentType, uploadedBy: f.uploadedBy, createdAt: f.createdAt });
+  const commentList = comments.map((c) => ({ ...c, files: allFiles.filter((f) => f.commentId === c.id).map(strip) }));
+  const fileList = allFiles.filter((f) => !f.commentId).map(strip);
   return { ...toRow(row), body: row.body, viaKey: meta?.viaKey ?? null, commentList, fileList, history };
 }
 
-/** The files attached to each item, oldest first. */
+/** The files attached to each item (its description's and its comments'), oldest first. */
 export async function itemFiles(itemIds: string[]) {
-  const out = new Map<string, ItemFile[]>();
+  const out = new Map<string, (ItemFile & { commentId: string | null })[]>();
   if (!itemIds.length) return out;
   const db = await getDb();
   const rows = await db
-    .select({ id: files.id, name: files.name, size: files.size, contentType: files.contentType, uploadedBy: files.uploadedBy, createdAt: files.createdAt, itemId: files.projectItemId })
+    .select({ id: files.id, name: files.name, size: files.size, contentType: files.contentType, uploadedBy: files.uploadedBy, createdAt: files.createdAt, itemId: files.projectItemId, commentId: files.projectCommentId })
     .from(files)
     .where(and(inArray(files.projectItemId, itemIds), isNull(files.deletedAt)))
     .orderBy(asc(files.createdAt));
@@ -438,7 +442,8 @@ export async function setItemsStatus(a: Actor, ids: string[], status: ProjectIte
 
 // ─── Comments ────────────────────────────────────────────────────────────
 
-const commentInput = z.object({ body: z.string().min(1, "Write a comment first.").max(MAX_COMMENT_LENGTH * 2) });
+/** `withFiles`: files follow the comment (uploaded with its id), so it may have no text of its own. */
+const commentInput = z.object({ body: z.string().max(MAX_COMMENT_LENGTH * 2), withFiles: z.boolean().optional() });
 
 async function team() {
   const db = await getDb();
@@ -452,8 +457,9 @@ async function team() {
  */
 export async function addComment(a: Actor, itemId: string, input: z.input<typeof commentInput>) {
   assertCan(a, "records:write");
-  const body = cleanRichText(commentInput.parse(input).body);
-  if (!body) throw new ActionError("Write a comment first.");
+  const data = commentInput.parse(input);
+  const body = cleanRichText(data.body) ?? (data.withFiles ? "" : null);
+  if (body === null) throw new ActionError("Write a comment first.");
   const text = htmlToText(body);
   if (text.length > MAX_COMMENT_LENGTH) throw new ActionError(`A comment can be ${MAX_COMMENT_LENGTH.toLocaleString("en-US")} characters at most.`);
   const db = await getDb();
@@ -474,6 +480,13 @@ export async function deleteComment(a: Actor, commentId: string) {
   const [c] = await db.select().from(projectComments).where(eq(projectComments.id, z.uuid().parse(commentId)));
   if (!c) return;
   if (c.userId !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("You can delete your own comments. Ask an admin to delete this one.");
+  // Its files go with it, rather than dropping into the description.
+  const gone = await db
+    .update(files)
+    .set({ deletedAt: new Date(), publicToken: null })
+    .where(and(eq(files.projectCommentId, c.id), isNull(files.deletedAt), isNull(files.folderId)))
+    .returning({ url: files.url });
+  await removeStoredBytes(gone.map((f) => f.url));
   await db.delete(projectComments).where(eq(projectComments.id, c.id));
   await db.update(projectItems).set({ updatedAt: new Date() }).where(eq(projectItems.id, c.itemId));
   await recordEvent({ entityType: "project_item", entityId: c.itemId, action: "comment_deleted", data: {}, ...stamp(a) });

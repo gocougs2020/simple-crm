@@ -71,9 +71,10 @@ export async function getItem(id: string): Promise<Result<svc.ItemDetail>> {
   });
 }
 
-export async function addComment(itemId: string, body: string): Promise<Result<{ id: string }>> {
+/** `withFiles`: the browser uploads files with the new comment's id next, so it may have no text. */
+export async function addComment(itemId: string, body: string, withFiles = false): Promise<Result<{ id: string }>> {
   return run(async () => {
-    const row = await svc.addComment(sessionActor(await actionUser()), itemId, { body });
+    const row = await svc.addComment(sessionActor(await actionUser()), itemId, { body, withFiles });
     refresh();
     return { id: row.id };
   });

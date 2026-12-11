@@ -55,6 +55,11 @@ export function AppProvider({ data, viewer, comms = noComms, timezone, children 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
+/** Whether dictation is on for this deployment. False outside the app (no AppProvider), where there's no one to transcribe for. */
+export function useDictationOn() {
+  return !!useContext(AppContext)?.services.ai.dictation;
+}
+
 export function useApp() {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error("useApp must be used inside AppProvider");

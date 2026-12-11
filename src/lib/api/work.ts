@@ -77,14 +77,16 @@ export async function itemList(rows: projects.ItemRow[], ctx: HandlerContext) {
   return rows.map((i) => toItem(i, names, pn, ctx));
 }
 
+const attachment = (f: projects.ItemFile, ctx: HandlerContext) => ({ id: f.id, name: f.name, size: f.size, contentType: f.contentType, url: `${ctx.origin}/api/files/${f.id}` });
+
 export async function itemDetail(id: string, ctx: HandlerContext) {
   const [d, names, pn] = await Promise.all([projects.getItem(id), teammates(), projectNames()]);
   return {
     ...toItem(d, names, pn, ctx),
     body: d.body,
     bodyText: text(d.body),
-    commentList: d.commentList.map((c) => ({ id: c.id, author: who(names, c.userId), via: c.via, body: c.body, bodyText: htmlToText(c.body), createdAt: c.createdAt.toISOString() })),
-    attachments: d.fileList.map((f) => ({ id: f.id, name: f.name, size: f.size, contentType: f.contentType, url: `${ctx.origin}/api/files/${f.id}` })),
+    commentList: d.commentList.map((c) => ({ id: c.id, author: who(names, c.userId), via: c.via, body: c.body, bodyText: htmlToText(c.body), createdAt: c.createdAt.toISOString(), attachments: c.files.map((f) => attachment(f, ctx)) })),
+    attachments: d.fileList.map((f) => attachment(f, ctx)),
   };
 }
 

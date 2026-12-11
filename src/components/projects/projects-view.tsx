@@ -477,19 +477,28 @@ function Board({ items, names, selected, onOpen, onDrop, onToggle, canEdit }: Li
 }
 
 /**
- * The line under an item's title: its stage, then who has it, its priority and
- * when it's due, in quiet text. In the list the stage is a menu that moves it.
+ * The line under an item's title: its stage, then who has it and who added it,
+ * when it's due ("Assigned to Ana by Sam, due Dec 12"), its priority and
+ * project, in quiet text. In the list the stage is a menu that moves it.
  */
 function ItemFacts({ item, names, onStatus, wrap }: { item: ItemRow; names: Map<string, ProjectRow> | null; onStatus?: (s: ProjectItemStatus) => void; wrap?: boolean }) {
-  const { member } = useApp();
-  const assignee = member(item.assigneeId);
+  const { member, viewer } = useApp();
+  const name = (id: string | null) => (id === viewer.id ? "you" : (member(id)?.name ?? null));
+  const assignee = name(item.assigneeId);
+  const by = name(item.createdBy);
+  const who = assignee ? `Assigned to ${assignee}${by ? ` by ${by}` : ""}` : by ? `Added by ${by}` : null;
   const project = names?.get(item.projectId);
   const chip = <StatusChip status={item.status} className="h-5 px-1.5 text-[11px]" />;
   const facts = [
-    assignee ? (
-      <span key="assignee" className="min-w-0 truncate">
-        <span className="sr-only">Assigned to </span>
-        {assignee.name}
+    who || item.dueOn ? (
+      <span key="who" className={clsx("min-w-0", !wrap && "truncate")}>
+        {who}
+        {item.dueOn ? (
+          <>
+            {who ? ", due " : "Due "}
+            <DueLabel dueOn={item.dueOn} done={item.status === "done"} />
+          </>
+        ) : null}
       </span>
     ) : null,
     item.priority !== "none" ? (
@@ -498,7 +507,6 @@ function ItemFacts({ item, names, onStatus, wrap }: { item: ItemRow; names: Map<
         <span className="sr-only"> priority</span>
       </span>
     ) : null,
-    item.dueOn ? <DueLabel key="due" dueOn={item.dueOn} done={item.status === "done"} /> : null,
     project ? (
       <span key="project" className="min-w-0 truncate">
         {project.emoji ? `${project.emoji} ` : ""}

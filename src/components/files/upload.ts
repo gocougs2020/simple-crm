@@ -6,7 +6,7 @@ import { MAX_FILE_BYTES } from "@/lib/constants";
 
 export type FileLinks = { personId?: string | null; organizationId?: string | null; clientId?: string | null; activityId?: string | null };
 /** Where an upload goes besides its records: a folder on the Files page, the team chat, a project item or a context entry. */
-export type UploadPlace = FileLinks & { folderId?: string | null; origin?: "chat" | "project" | "context" | null; projectItemId?: string | null; contextEntryId?: string | null };
+export type UploadPlace = FileLinks & { folderId?: string | null; origin?: "chat" | "project" | "context" | null; projectItemId?: string | null; projectCommentId?: string | null; contextEntryId?: string | null };
 
 /** Uploads one file: straight to private Vercel Blob in production, to the dev server's disk locally. Throws a readable message on failure. */
 export async function uploadFile(file: File, links: UploadPlace, blob: boolean, onProgress?: (pct: number) => void) {

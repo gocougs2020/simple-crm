@@ -1046,6 +1046,8 @@ export const files = pgTable(
     origin: text("origin").$type<"chat" | "project" | "context">(),
     /** The project item it's attached to (Projects page). */
     projectItemId: uuid("project_item_id").references((): AnyPgColumn => projectItems.id, { onDelete: "set null" }),
+    /** With `project_item_id`: the comment it was posted with. Null is an attachment to the item's description. */
+    projectCommentId: uuid("project_comment_id").references((): AnyPgColumn => projectComments.id, { onDelete: "set null" }),
     /** The context entry it's attached to (Context page). */
     contextEntryId: uuid("context_entry_id").references((): AnyPgColumn => contextEntries.id, { onDelete: "set null" }),
     /** The team chat message it was posted with. */
@@ -1089,6 +1091,7 @@ export const files = pgTable(
     index("files_folder_idx").on(t.folderId),
     index("files_chat_message_idx").on(t.chatMessageId),
     index("files_project_item_idx").on(t.projectItemId),
+    index("files_project_comment_idx").on(t.projectCommentId),
     index("files_context_entry_idx").on(t.contextEntryId),
     uniqueIndex("files_public_token_idx").on(t.publicToken),
     /** One row per stored file, so removing a row can never delete bytes another row still uses. */
@@ -2096,8 +2099,9 @@ export const projects = pgTable(
 /**
  * One piece of work in a project: a task, feature, bug or report. It moves
  * through the same stages whatever its kind (src/lib/constants.ts), can be
- * assigned to one teammate, carries a rich-text description, links and
- * attachments (`files.project_item_id`), and a comment thread.
+ * assigned to one teammate, carries a rich-text description with its links
+ * and attachments (`files.project_item_id`), and a comment thread whose
+ * comments can carry files too (`files.project_comment_id`).
  */
 export const projectItems = pgTable(
   "project_items",
