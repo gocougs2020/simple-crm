@@ -43,3 +43,14 @@ test("mentionQuery finds what's being typed after @", () => {
   assert.equal(mentionQuery("mail a@b", 8), null);
   assert.equal(mentionQuery("hi @Sam Lee ", 12), null);
 });
+
+test("@everyone is its own segment", () => {
+  const s = chatSegments("@everyone and @Priya, lunch?", team);
+  assert.deepEqual(
+    s.filter((x) => x.kind !== "text"),
+    [
+      { kind: "everyone", text: "@everyone" },
+      { kind: "mention", text: "@Priya", userId: "3" },
+    ],
+  );
+});

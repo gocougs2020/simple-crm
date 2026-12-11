@@ -6,11 +6,11 @@ import { SparklesIcon } from "@heroicons/react/20/solid";
 import { appConfig } from "@/app.config";
 import { useApp } from "@/components/app-context";
 import { Avatar } from "@/components/ui/avatar";
-import { AGENT_MENTION_ID, agentMentionNames, mentionOptions } from "@/lib/crm/mentions";
+import { AGENT_MENTION_ID, agentMentionNames, EVERYONE_MENTION, EVERYONE_MENTION_ID, mentionOptions } from "@/lib/crm/mentions";
 import type { TeamMember } from "@/lib/crm/context";
 
-/** Someone "@" can offer: what picking them puts in, and the names that mention them. `agent` marks the agent itself. */
-export type MentionOption = TeamMember & { insert: string; aliases: string[]; agent?: boolean };
+/** Someone "@" can offer: what picking them puts in, and the names that mention them. `agent` marks the agent itself, `everyone` the whole team. */
+export type MentionOption = TeamMember & { insert: string; aliases: string[]; agent?: boolean; everyone?: boolean };
 
 /** The agent, as the @ list offers it: its handle ("Agent"), with its full name beside it when that's different. */
 function agentOption(): MentionOption {
@@ -29,14 +29,23 @@ function agentOption(): MentionOption {
   };
 }
 
+/** "@everyone", as the @ list offers it: the whole team, shown with the workspace's initials. */
+function everyoneOption(workspace: string): MentionOption {
+  return { id: EVERYONE_MENTION_ID, name: EVERYONE_MENTION, email: "", role: "everyone", title: workspace, active: true, insert: `@${EVERYONE_MENTION}`, aliases: [EVERYONE_MENTION], everyone: true };
+}
+
 /**
  * Who an "@" can mention: the agent first, where it can take work from this teammate (background work is
- * on and they can edit), then the active teammates other than the viewer, alphabetically.
+ * on and they can edit), then the active teammates other than the viewer, alphabetically, then
+ * "@everyone" when there's anyone else to tell.
  */
 export function useMentionOptions(): MentionOption[] {
-  const { team, viewer, services, canEdit } = useApp();
+  const { team, viewer, services, canEdit, workspace } = useApp();
   const withAgent = services.ai.background && canEdit;
-  return useMemo(() => [...(withAgent ? [agentOption()] : []), ...mentionOptions(team, viewer.id)], [team, viewer.id, withAgent]);
+  return useMemo(() => {
+    const teammates = mentionOptions(team, viewer.id);
+    return [...(withAgent ? [agentOption()] : []), ...teammates, ...(teammates.length ? [everyoneOption(workspace.name)] : [])];
+  }, [team, viewer.id, withAgent, workspace.name]);
 }
 
 /**
@@ -80,10 +89,10 @@ export function MentionMenu({
               <SparklesIcon className="size-3" />
             </span>
           ) : (
-            <Avatar name={m.name} size="xs" />
+            <Avatar name={m.everyone ? m.title || m.name : m.name} size="xs" />
           )}
-          <span className="truncate">{m.name}</span>
-          {m.title ? <span className="truncate text-[12px] text-muted">{m.title}</span> : null}
+          <span className="truncate">{m.everyone ? m.insert : m.name}</span>
+          {m.title && !m.everyone ? <span className="truncate text-[12px] text-muted">{m.title}</span> : null}
         </li>
       ))}
     </ul>

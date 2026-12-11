@@ -369,6 +369,11 @@ function Message({
                 <span key={i} className="rounded bg-accent-soft px-0.5 font-medium text-accent-soft-foreground">
                   {s.text}
                 </span>
+              ) : s.kind === "everyone" ? (
+                // It calls on whoever reads it, unless they wrote it.
+                <span key={i} className={clsx("rounded px-0.5 font-medium", m.userId !== viewer.id ? "bg-mention-me-surface font-semibold text-mention-me" : "bg-mention-surface text-mention")}>
+                  {s.text}
+                </span>
               ) : s.kind === "mention" ? (
                 <Link key={i} href={`/team/${s.userId}`} className={clsx("rounded px-0.5 font-medium hover:underline", s.userId === viewer.id ? "bg-mention-me-surface font-semibold text-mention-me" : "bg-mention-surface text-mention")}>
                   {s.text}
@@ -689,7 +694,7 @@ function MentionTextarea({
     <div className={clsx("relative", !bare && "rounded-md bg-surface")}>
       {segments ? (
         <div ref={backdrop} aria-hidden className={clsx(box, "pointer-events-none absolute inset-0 overflow-hidden border-transparent text-transparent [scrollbar-color:transparent_transparent]")}>
-          {segments.map((s, i) => (s.kind === "mention" || s.kind === "agent" ? <mark key={i} className="rounded-[4px] bg-mention-surface text-transparent shadow-[0_0_0_2px_var(--mention-surface)]">{s.text}</mark> : <Fragment key={i}>{s.text}</Fragment>))}{" "}
+          {segments.map((s, i) => (s.kind === "mention" || s.kind === "agent" || s.kind === "everyone" ? <mark key={i} className="rounded-[4px] bg-mention-surface text-transparent shadow-[0_0_0_2px_var(--mention-surface)]">{s.text}</mark> : <Fragment key={i}>{s.text}</Fragment>))}{" "}
         </div>
       ) : null}
       <textarea

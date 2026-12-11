@@ -14,6 +14,14 @@ type Teammate = { id: string; name: string; active: boolean };
 export const AGENT_MENTION_ID = "agent";
 
 /**
+ * "@everyone": every active teammate, as if each were mentioned by name, so
+ * each hears about it the way they asked to for a mention. Never the agent.
+ */
+export const EVERYONE_MENTION = "everyone";
+/** The id "@everyone" goes by in the @ list and in highlights. */
+export const EVERYONE_MENTION_ID = "everyone";
+
+/**
  * The names that call on the agent, once each: its handle (`agent.mentionName`, "Agent"), its full name
  * ("Recruiting Insight AI") and plain "agent". The first is what the @ list puts in.
  */
@@ -28,10 +36,14 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** "@Name" as its own word: not part of an email address, not the start of a longer name. */
 const mentions = (text: string, name: string) => new RegExp(`(^|[^\\w@.])@${escape(name).replace(/\s+/g, "\\s+")}(?![\\w@]|\\.\\w)`, "i").test(text);
 
-/** The active teammates a note's plain text mentions. */
+/** Whether a text says "@everyone". */
+export const mentionsEveryone = (text: string | null | undefined) => !!text && text.includes("@") && mentions(text, EVERYONE_MENTION);
+
+/** The active teammates a note's plain text mentions: all of them for "@everyone". */
 export function mentionedTeammates(text: string | null | undefined, team: Teammate[]): string[] {
   if (!text || !text.includes("@")) return [];
   const active = team.filter((m) => m.active && m.name.trim());
+  if (mentionsEveryone(text)) return active.map((m) => m.id);
   const first = (m: Teammate) => m.name.trim().split(/\s+/)[0].toLowerCase();
   const shared = new Map<string, number>();
   for (const m of active) shared.set(first(m), (shared.get(first(m)) ?? 0) + 1);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findMentions, matchMentions, mentionedTeammates, mentionOptions } from "./mentions";
+import { findMentions, matchMentions, mentionedTeammates, mentionOptions, mentionsEveryone } from "./mentions";
 
 const team = [
   { id: "sam", name: "Sam Lee", active: true },
@@ -63,5 +63,24 @@ describe("the @ picker", () => {
       matchMentions(options, "ada b").map((o) => o.id),
       ["ada2"],
     );
+  });
+});
+
+describe("mentioning everyone", () => {
+  it("mentions every active teammate, as if each were named", () => {
+    assert.deepEqual(mentionedTeammates("Heads up @everyone: new pricing", team), ["sam", "ada", "ada2"]);
+    assert.deepEqual(mentionedTeammates("@Everyone, see above", team), ["sam", "ada", "ada2"]);
+  });
+
+  it("is its own word, not an email address or a longer name", () => {
+    assert.equal(mentionsEveryone("write to team@everyone.com"), false);
+    assert.equal(mentionsEveryone("@everyones"), false);
+    assert.equal(mentionsEveryone("everyone, look"), false);
+    assert.equal(mentionsEveryone("(@everyone)"), true);
+  });
+
+  it("doesn't mention a teammate whose first name starts it", () => {
+    assert.deepEqual(mentionedTeammates("@Eve, @everyone else too", [{ id: "eve", name: "Eve Moss", active: true }, ...team]), ["eve", "sam", "ada", "ada2"]);
+    assert.deepEqual(findMentions("@everyone", [{ id: "eve", aliases: ["Eve Moss", "Eve"] }]), []);
   });
 });
