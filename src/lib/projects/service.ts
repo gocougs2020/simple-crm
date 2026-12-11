@@ -480,13 +480,15 @@ export async function deleteComment(a: Actor, commentId: string) {
   const [c] = await db.select().from(projectComments).where(eq(projectComments.id, z.uuid().parse(commentId)));
   if (!c) return;
   if (c.userId !== actorUserId(a) && !can(a, "activities:moderate")) throw new ForbiddenError("You can delete your own comments. Ask an admin to delete this one.");
-  // Its files go with it, rather than dropping into the description.
+  // Its files go with it, rather than dropping into the description. One a teammate filed in a folder
+  // stays there, off the item, as an item's filed files do when the item is deleted (deleteFilesOf).
   const gone = await db
     .update(files)
     .set({ deletedAt: new Date(), publicToken: null })
     .where(and(eq(files.projectCommentId, c.id), isNull(files.deletedAt), isNull(files.folderId)))
     .returning({ url: files.url });
   await removeStoredBytes(gone.map((f) => f.url));
+  await db.update(files).set({ projectItemId: null, projectCommentId: null }).where(eq(files.projectCommentId, c.id));
   await db.delete(projectComments).where(eq(projectComments.id, c.id));
   await db.update(projectItems).set({ updatedAt: new Date() }).where(eq(projectItems.id, c.itemId));
   await recordEvent({ entityType: "project_item", entityId: c.itemId, action: "comment_deleted", data: {}, ...stamp(a) });

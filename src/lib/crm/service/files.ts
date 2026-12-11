@@ -2,7 +2,8 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Database } from "@/db";
+import { withTransaction } from "@/db/transaction";
 import type { EntityType } from "@/lib/constants";
 import { actorUserId, assertCan, can, stamp, type Actor } from "@/lib/crm/actor";
 import { uploadLinks } from "@/lib/crm/activities";
@@ -254,12 +255,6 @@ async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
       if (c.userId !== actorUserId(a)) throw new ForbiddenError("You can attach files to your own comments.");
       commentId = c.id;
     }
-    // The description and each comment hold MAX_ITEM_ATTACHMENTS files at most.
-    const [{ n }] = await db
-      .select({ n: sql<number>`count(*)`.mapWith(Number) })
-      .from(files)
-      .where(and(eq(files.projectItemId, item.id), commentId ? eq(files.projectCommentId, commentId) : isNull(files.projectCommentId), isNull(files.deletedAt)));
-    if (n >= MAX_ITEM_ATTACHMENTS) throw new ActionError(commentId ? `A comment can hold ${MAX_ITEM_ATTACHMENTS} files at most.` : `A description can hold ${MAX_ITEM_ATTACHMENTS} attachments at most. Remove one to add another.`);
     await db.update(schema.projectItems).set({ updatedAt: new Date() }).where(eq(schema.projectItems.id, item.id));
     return { projectItemId: item.id, projectCommentId: commentId, contextEntryId: null };
   }
@@ -272,6 +267,15 @@ async function attachedTo(a: Actor, data: z.output<typeof uploadInput>) {
     return { projectItemId: null, projectCommentId: null, contextEntryId: entry.id };
   }
   return { projectItemId: null, projectCommentId: null, contextEntryId: null };
+}
+
+/** The description and each comment hold MAX_ITEM_ATTACHMENTS files at most. Run with the item's row locked (saveUpload). */
+async function assertRoom(db: Database, itemId: string, commentId: string | null) {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(files)
+    .where(and(eq(files.projectItemId, itemId), commentId ? eq(files.projectCommentId, commentId) : isNull(files.projectCommentId), isNull(files.deletedAt)));
+  if (n >= MAX_ITEM_ATTACHMENTS) throw new ActionError(commentId ? `A comment can hold ${MAX_ITEM_ATTACHMENTS} files at most.` : `A description can hold ${MAX_ITEM_ATTACHMENTS} attachments at most. Remove one to add another.`);
 }
 
 /** Records a file whose bytes were just stored (in Blob, or on disk locally). */
@@ -290,22 +294,32 @@ export async function saveUpload(a: Actor, input: UploadInput) {
   if (!userId) throw new ActionError("Uploads need a teammate behind them.");
   const db = await getDb();
   // Each upload is registered once (a unique index on the URL): a second row on the same stored bytes could later delete them out from under the first.
-  const [row] = await db
-    .insert(files)
-    .values({
-      url: data.url,
-      pathname: data.pathname,
-      size: data.size,
-      contentType: data.contentType || "application/octet-stream",
-      ...linked,
-      folderId: folder?.id ?? null,
-      origin: data.origin ?? null,
-      ...on,
-      name: cleanFileName(data.name),
-      uploadedBy: userId,
-    })
-    .onConflictDoNothing({ target: files.url })
-    .returning({ id: files.id });
+  const insert = (t: Database) =>
+    t
+      .insert(files)
+      .values({
+        url: data.url,
+        pathname: data.pathname,
+        size: data.size,
+        contentType: data.contentType || "application/octet-stream",
+        ...linked,
+        folderId: folder?.id ?? null,
+        origin: data.origin ?? null,
+        ...on,
+        name: cleanFileName(data.name),
+        uploadedBy: userId,
+      })
+      .onConflictDoNothing({ target: files.url })
+      .returning({ id: files.id });
+  const itemId = on.projectItemId;
+  // Two uploads at once could both find room for the last file, so a project upload counts and adds with its item's row locked.
+  const [row] = itemId
+    ? await withTransaction(async (t) => {
+        await t.select({ id: schema.projectItems.id }).from(schema.projectItems).where(eq(schema.projectItems.id, itemId)).for("update");
+        await assertRoom(t, itemId, on.projectCommentId);
+        return insert(t);
+      })
+    : await insert(db);
   if (!row) throw new ActionError("That upload was already added. Upload the file again.");
   await touch(linked);
   // A project item's or context entry's history says what was attached, which also refreshes pages that have it open.
