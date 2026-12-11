@@ -36,15 +36,15 @@ function everyoneOption(workspace: string): MentionOption {
 
 /**
  * Who an "@" can mention: the agent first, where it can take work from this teammate (background work is
- * on and they can edit), then the active teammates other than the viewer, alphabetically, then
- * "@Everyone" when there's anyone else to tell.
+ * on and they can edit), then "@Everyone" when there's anyone else to tell, then the active teammates
+ * other than the viewer, alphabetically.
  */
 export function useMentionOptions(): MentionOption[] {
   const { team, viewer, services, canEdit, workspace } = useApp();
   const withAgent = services.ai.background && canEdit;
   return useMemo(() => {
     const teammates = mentionOptions(team, viewer.id);
-    return [...(withAgent ? [agentOption()] : []), ...teammates, ...(teammates.length ? [everyoneOption(workspace.name)] : [])];
+    return [...(withAgent ? [agentOption()] : []), ...(teammates.length ? [everyoneOption(workspace.name)] : []), ...teammates];
   }, [team, viewer.id, withAgent, workspace.name]);
 }
 
