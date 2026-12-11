@@ -89,6 +89,7 @@ export function collected(charge: { status: string; amount: number; amount_captu
 /** What Stripe says about how an invoice was paid, for finding what was paid outside Stripe. */
 export type InvoicePaidSource = {
   id: string;
+  customer?: string | null;
   status: string | null;
   currency: string;
   created: number;
@@ -103,7 +104,7 @@ export type InvoicePaidSource = {
 };
 
 /** A payment recorded on an invoice outside Stripe: no charge stands for it, so the payments list wouldn't show it otherwise. */
-export type OffStripePayment = { id: string; invoice: string; amount: number; currency: string; paidAt: number };
+export type OffStripePayment = { id: string; invoice: string; customer: string | null; amount: number; currency: string; paidAt: number };
 
 /**
  * Payments recorded on an invoice outside Stripe ("Mark as paid", "Record
@@ -113,10 +114,11 @@ export type OffStripePayment = { id: string; invoice: string; amount: number; cu
  */
 export function paidOutsideStripe(i: InvoicePaidSource): OffStripePayment[] {
   const paidAt = i.status_transitions?.paid_at ?? i.created;
+  const customer = i.customer ?? null;
   const recorded = (i.payments?.data ?? []).filter((p) => p.status === "paid" && p.payment?.type && p.payment.type !== "charge" && p.payment.type !== "payment_intent");
-  if (recorded.length) return recorded.map((p) => ({ id: p.id, invoice: i.id, amount: p.amount_paid ?? p.amount_requested ?? 0, currency: p.currency, paidAt: p.status_transitions?.paid_at ?? p.created }));
-  if (i.amount_paid_off_stripe) return [{ id: `${i.id}:off-stripe`, invoice: i.id, amount: i.amount_paid_off_stripe, currency: i.currency, paidAt }];
-  if (i.paid_out_of_band && i.status === "paid") return [{ id: `${i.id}:off-stripe`, invoice: i.id, amount: i.amount_paid, currency: i.currency, paidAt }];
+  if (recorded.length) return recorded.map((p) => ({ id: p.id, invoice: i.id, customer, amount: p.amount_paid ?? p.amount_requested ?? 0, currency: p.currency, paidAt: p.status_transitions?.paid_at ?? p.created }));
+  if (i.amount_paid_off_stripe) return [{ id: `${i.id}:off-stripe`, invoice: i.id, customer, amount: i.amount_paid_off_stripe, currency: i.currency, paidAt }];
+  if (i.paid_out_of_band && i.status === "paid") return [{ id: `${i.id}:off-stripe`, invoice: i.id, customer, amount: i.amount_paid, currency: i.currency, paidAt }];
   return [];
 }
 

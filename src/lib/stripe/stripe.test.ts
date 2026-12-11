@@ -272,12 +272,12 @@ describe("Payments recorded outside Stripe", () => {
   });
 
   it("takes the whole invoice when it was marked paid out of band", () => {
-    assert.deepEqual(paidOutsideStripe({ ...invoice, paid_out_of_band: true }), [{ id: "in_1:off-stripe", invoice: "in_1", amount: 50_000, currency: "usd", paidAt: 200 }]);
+    assert.deepEqual(paidOutsideStripe({ ...invoice, paid_out_of_band: true }), [{ id: "in_1:off-stripe", invoice: "in_1", customer: null, amount: 50_000, currency: "usd", paidAt: 200 }]);
     assert.deepEqual(paidOutsideStripe({ ...invoice, status: "open", paid_out_of_band: true }), []);
   });
 
   it("takes what Stripe says was paid off Stripe, for part of an invoice", () => {
-    assert.deepEqual(paidOutsideStripe({ ...invoice, status: "open", amount_paid_off_stripe: 20_000 }), [{ id: "in_1:off-stripe", invoice: "in_1", amount: 20_000, currency: "usd", paidAt: 200 }]);
+    assert.deepEqual(paidOutsideStripe({ ...invoice, customer: "cus_1", status: "open", amount_paid_off_stripe: 20_000 }), [{ id: "in_1:off-stripe", invoice: "in_1", customer: "cus_1", amount: 20_000, currency: "usd", paidAt: 200 }]);
   });
 
   it("lists each recorded payment, leaving out card payments and ones not paid", () => {

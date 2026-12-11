@@ -37,7 +37,14 @@ export function stripeAccountLabel(id: string) {
   return accounts.find((a) => a.id === id)?.label ?? id;
 }
 
-export class StripeError extends Error {}
+export class StripeError extends Error {
+  /** Stripe's HTTP status, when Stripe answered. */
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 type Params = Record<string, string | string[] | number | undefined>;
 
@@ -61,7 +68,7 @@ async function get<T>(accountId: string, path: string, params: Params = {}): Pro
     signal: AbortSignal.timeout(20_000),
   });
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`);
+  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`, res.status);
   return body as T;
 }
 
@@ -267,12 +274,30 @@ export const subscriptionsOf = (accountId: string, customerId: string) => listAl
 
 /** Payments since a time (unix seconds), for one customer or the whole account: what was actually collected. */
 export const chargesSince = (accountId: string, since: number, customerId?: string) => listAll<StripeCharge>(accountId, "charges", { "created[gte]": since, customer: customerId }, 200_000);
-/** Invoices made since a time (unix seconds), or ever without one, for the billing activity. Drafts come too; the sync leaves them out. */
-export const invoicesSince = (accountId: string, since?: number) => listAll<StripeInvoice>(accountId, "invoices", { "created[gte]": since }, 200_000);
+/**
+ * Asks for an invoice's payments and what was paid on it outside Stripe
+ * (`paidOutsideStripe`). Newer Stripe API versions say so only when asked;
+ * an account on an older version refuses the question (400), so it's asked
+ * for less, then nothing: those invoices carry `paid_out_of_band` instead.
+ */
+async function withOffStripe<T>(ask: (expand: string[]) => Promise<T>): Promise<T> {
+  for (const expand of [["payments", "amount_paid_off_stripe"], ["payments"]]) {
+    try {
+      return await ask(expand);
+    } catch (err) {
+      if (!(err instanceof StripeError) || err.status !== 400) throw err;
+    }
+  }
+  return ask([]);
+}
+const listInvoices = (accountId: string, params: Params, max?: number) => withOffStripe((expand) => listAll<StripeInvoice>(accountId, "invoices", { ...params, "expand[]": expand.map((e) => `data.${e}`) }, max));
+
+/** Invoices made since a time (unix seconds), or ever without one, for the billing activity, for one customer or the whole account. Drafts come too; the sync leaves them out. */
+export const invoicesSince = (accountId: string, since?: number, customerId?: string) => listInvoices(accountId, { "created[gte]": since, customer: customerId }, 200_000);
 /** One invoice, for one the daily window no longer reaches. */
-export const getInvoice = (accountId: string, id: string) => get<StripeInvoice>(accountId, `invoices/${encodeURIComponent(id)}`);
+export const getInvoice = (accountId: string, id: string) => withOffStripe((expand) => get<StripeInvoice>(accountId, `invoices/${encodeURIComponent(id)}`, { "expand[]": expand }));
 /** Invoices sent and not yet paid, for one customer or the whole account. */
-export const openInvoices = (accountId: string, customerId?: string) => listAll<StripeInvoice>(accountId, "invoices", { status: "open", customer: customerId });
+export const openInvoices = (accountId: string, customerId?: string) => listInvoices(accountId, { status: "open", customer: customerId });
 
 /** Product names by id. With `ids`, only those (100 at a time); without, every product in the account. */
 export async function productNames(accountId: string, ids?: string[]) {
@@ -287,31 +312,12 @@ export async function productNames(accountId: string, ids?: string[]) {
 /** How many invoices of a customer the detail view reads. Older ones are a click away in Stripe. */
 export const INVOICE_HISTORY = 60;
 
-/**
- * A customer's latest invoices, with what was paid on each outside Stripe.
- * Newer Stripe API versions say so only when asked (`payments`,
- * `amount_paid_off_stripe`); an account on an older version refuses to be
- * asked, and its invoices carry `paid_out_of_band` instead.
- */
-async function invoicesWithPayments(accountId: string, customerId: string) {
-  const params = { customer: customerId, limit: INVOICE_HISTORY };
-  // The most this account's version answers, then less.
-  for (const expand of [["data.payments", "data.amount_paid_off_stripe"], ["data.payments"]]) {
-    try {
-      return await get<List<StripeInvoice>>(accountId, "invoices", { ...params, "expand[]": expand });
-    } catch (err) {
-      if (!(err instanceof StripeError)) throw err;
-    }
-  }
-  return get<List<StripeInvoice>>(accountId, "invoices", params);
-}
-
 /** Everything the billing card and its detail view show for one customer, in parallel. Saved cards need the key to read payment methods; without that they're left out. */
 export async function billingFor(accountId: string, customerId: string) {
   const [customer, subs, invoices, charges, methods, schedules] = await Promise.all([
     getCustomer(accountId, customerId),
     get<List<StripeSubscription>>(accountId, "subscriptions", { customer: customerId, status: "all", limit: 20, "expand[]": ["data.latest_invoice"] }),
-    invoicesWithPayments(accountId, customerId),
+    withOffStripe((expand) => get<List<StripeInvoice>>(accountId, "invoices", { customer: customerId, limit: INVOICE_HISTORY, "expand[]": expand.map((e) => `data.${e}`) })),
     get<List<StripeCharge>>(accountId, "charges", { customer: customerId, limit: 25 }),
     get<List<StripePaymentMethod>>(accountId, `customers/${encodeURIComponent(customerId)}/payment_methods`, { limit: 20 }).catch(() => null),
     // Subscriptions set to start later. A key that can't read schedules just shows none.

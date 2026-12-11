@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { activityState, chargeActivity, invoiceActivity, methodLabel } from "./activity";
+import { activityState, chargeActivity, invoiceActivity, methodLabel, offStripeActivity } from "./activity";
 
 const invoice = (over: Partial<Parameters<typeof invoiceActivity>[1]> = {}) => ({
   id: "in_1",
@@ -103,5 +103,19 @@ describe("Billing activity states", () => {
     assert.equal(activityState(pay("succeeded", 100), now), "refunded");
     assert.equal(activityState(pay("failed"), now), "failed");
     assert.equal(activityState(pay("pending"), now), "pending");
+  });
+});
+
+describe("Payments recorded outside Stripe as activity", () => {
+  it("is a payment that went through, dated when it was paid, for its invoice", () => {
+    const r = offStripeActivity("default", { id: "inpay_1", invoice: "in_1", customer: "cus_1", amount: 25_000, currency: "usd", paidAt: 1_700_000_000 }, { number: "INV-0007" });
+    assert.equal(r.kind, "payment");
+    assert.equal(r.customerId, "cus_1");
+    assert.equal(r.amount, 25_000);
+    assert.equal(r.invoiceId, "in_1");
+    assert.equal(r.number, "INV-0007");
+    assert.equal(r.method, "Paid outside Stripe");
+    assert.equal(r.createdAt.toISOString(), new Date(1_700_000_000_000).toISOString());
+    assert.equal(activityState(r), "succeeded");
   });
 });

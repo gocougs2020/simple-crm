@@ -6,7 +6,7 @@
  */
 
 import type { Tone } from "@/components/ui/badge";
-import { brandName } from "./rules";
+import { brandName, type OffStripePayment } from "./rules";
 
 export type ActivityKind = "invoice" | "payment";
 
@@ -132,6 +132,30 @@ export function chargeActivity(account: string, c: ChargeIn): ActivityRecord {
     url: c.receipt_url,
     pdf: null,
     invoiceId: typeof c.invoice === "object" ? (c.invoice?.id ?? null) : (c.invoice ?? null),
+  };
+}
+
+/** A payment recorded on an invoice outside Stripe, as a row: it went through, and nothing of it can be refunded through Stripe. */
+export function offStripeActivity(account: string, p: OffStripePayment, invoice: { number: string | null }): ActivityRecord {
+  return {
+    account,
+    id: p.id,
+    kind: "payment",
+    customerId: p.customer,
+    status: "succeeded",
+    amount: p.amount,
+    refunded: 0,
+    remaining: 0,
+    currency: p.currency,
+    createdAt: at(p.paidAt)!,
+    dueAt: null,
+    number: invoice.number,
+    description: null,
+    method: "Paid outside Stripe",
+    failure: null,
+    url: null,
+    pdf: null,
+    invoiceId: p.invoice,
   };
 }
 
