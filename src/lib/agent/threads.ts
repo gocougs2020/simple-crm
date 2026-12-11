@@ -116,9 +116,11 @@ export async function autoTitle(userId: string, threadId: string, messages: Agen
   try {
     const { text } = await generateText({
       model: aiGateway(appConfig.agent.titleModel),
+      reasoning: appConfig.agent.titleReasoning,
       system: TITLE_INSTRUCTIONS,
       prompt: ["Messages, oldest first:", ...userTexts.map((x, i) => `${i + 1}. ${x}`)].join("\n"),
-      maxOutputTokens: 200,
+      // Reasoning counts toward this; the title itself is a few words.
+      maxOutputTokens: 1_000,
     });
     const title = cleanTitle(text);
     if (!title) return;

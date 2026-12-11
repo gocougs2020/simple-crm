@@ -124,6 +124,8 @@ export type AppConfig = {
     summaryReasoning: "provider-default" | "none" | "minimal" | "low" | "medium" | "high";
     /** Names threads from their first messages. Small and fast is enough. */
     titleModel: string;
+    /** How hard the title model thinks before naming a thread. */
+    titleReasoning: "provider-default" | "none" | "minimal" | "low" | "medium" | "high";
     /** Reads each uploaded file once and describes it. Small and cheap is enough; it has no tools. */
     fileModel: string;
     /** How hard the file model thinks before describing a file. */
@@ -350,12 +352,13 @@ const defaults = {
     fileDescriptions: true,
     name: "Agent",
     mentionName: "Agent",
-    chatModel: "openai/gpt-6.1-sol",
-    chatReasoning: "medium",
-    summaryModel: "openai/gpt-6.1-sol",
+    chatModel: "openai/gpt-6.2-sol",
+    chatReasoning: "low",
+    summaryModel: "openai/gpt-6.2-sol",
     summaryReasoning: "low",
-    titleModel: "anthropic/claude-haiku-5.5",
-    fileModel: "openai/gpt-6-luna",
+    titleModel: "openai/gpt-6.1-terra",
+    titleReasoning: "low",
+    fileModel: "openai/gpt-6.1-terra",
     fileReasoning: "low",
     embeddingModel: "openai/text-embedding-3-small",
     voiceModel: "spacexai/grok-voice-3.0",
@@ -364,10 +367,10 @@ const defaults = {
     viewerSuggestions: ["What's due today across the team?", "Which clients need attention?", "Summarize a client for me", "Who are our newest contacts?"],
     background: {
       enabled: true,
-      model: "openai/gpt-6.1-sol",
+      model: "openai/gpt-6.2-sol",
       reasoning: "low",
-      researchModel: "openai/gpt-6-luna",
-      researchReasoning: "high",
+      researchModel: "openai/gpt-6.1-terra",
+      researchReasoning: "low",
       maxRunUsd: 0.75,
       monthlyBudgetUsd: 30,
       maxRunMinutes: 20,
