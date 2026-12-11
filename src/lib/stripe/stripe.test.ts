@@ -280,6 +280,28 @@ describe("Payments recorded outside Stripe", () => {
     assert.deepEqual(paidOutsideStripe({ ...invoice, customer: "cus_1", status: "open", amount_paid_off_stripe: 20_000 }), [{ id: "in_1:off-stripe", invoice: "in_1", customer: "cus_1", amount: 20_000, currency: "usd", paidAt: 200 }]);
   });
 
+  it("adds what a cut-short payments list leaves out, from what Stripe says was paid off Stripe", () => {
+    const payments = { data: [payment("inpay_a", "payment_record", 15_000)], has_more: true };
+    assert.deepEqual(
+      paidOutsideStripe({ ...invoice, amount_paid_off_stripe: 40_000, payments }).map((p) => [p.id, p.amount, p.paidAt]),
+      [
+        ["inpay_a", 15_000, 300],
+        ["in_1:off-stripe", 25_000, 200],
+      ],
+    );
+  });
+
+  it("takes what no charge paid on a paid invoice whose payments are all listed, when Stripe says nothing else", () => {
+    // An account that lists payments but has neither paid_out_of_band nor amount_paid_off_stripe.
+    assert.deepEqual(
+      paidOutsideStripe({ ...invoice, payments: { data: [payment("inpay_card", "payment_intent", 10_000, "canceled")], has_more: false } }).map((p) => [p.id, p.amount]),
+      [["in_1:off-stripe", 50_000]],
+    );
+    assert.deepEqual(paidOutsideStripe({ ...invoice, payments: { data: [payment("inpay_card", "payment_intent", 50_000)], has_more: false } }), []);
+    // Only a paid invoice: an open one's payments may simply not have come in.
+    assert.deepEqual(paidOutsideStripe({ ...invoice, status: "open", amount_paid: 0, payments: { data: [], has_more: false } }), []);
+  });
+
   it("lists each recorded payment, leaving out card payments and ones not paid", () => {
     const payments = { data: [payment("inpay_card", "payment_intent", 10_000), payment("inpay_a", "payment_record", 15_000), payment("inpay_b", "payment_record", 25_000), payment("inpay_c", "payment_record", 5_000, "canceled")] };
     assert.deepEqual(
