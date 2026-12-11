@@ -64,8 +64,8 @@ What [`app.config.ts`](../app.config.ts) controls:
 | `microsoft.*` | | Microsoft 365: sync frequency, the mail screen (decision model, what counts as sensitive, threshold), the Outlook category for kept-out mail, which activities go on calendars. See [MICROSOFT.md](MICROSOFT.md#settings-per-deployment) |
 | `phone.*` | | Calling and texting: default country code, forwarded caller ID, ring time, missed-call message, text campaign consent and footer. See [PHONE.md](PHONE.md#settings-per-deployment) |
 | `pwa.shortName` | `null` | Name under the icon on a phone's home screen. Defaults to `brand.name`; keep it to about 12 characters |
-| `pwa.iconBackground` | `null` | The app icon's color. Defaults to `theme.brandColor`, then the default accent |
-| `pwa.iconForeground` | `"#ffffff"` | The letter on the icon (the first letter of `brand.name`) |
+| `pwa.iconBackground` | `null` | The app icon's color, when no icon is uploaded (see [Logo and app icon](#logo-and-app-icon)). Defaults to `theme.brandColor`, then the default accent |
+| `pwa.iconForeground` | `"#ffffff"` | The letter on the icon (the first letter of `brand.name`), when no icon is uploaded |
 | `pwa.backgroundColor` | `"#fafafa"` | The splash screen while the installed app opens. Match `--canvas` |
 
 `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_BRAND_COLOR` are shortcuts for `brand.name` and `theme.brandColor`, and win over the same keys in the JSON.
@@ -124,6 +124,17 @@ Fonts load in [`src/app/layout.tsx`](../src/app/layout.tsx) with `next/font` and
 
 Emails don't use the app theme: email clients need inline styles. Their look comes from the **brand kit** in Settings → Email and brand (logo, button color, sender name, address, signature), so it can be changed without a deploy. The layout itself is in [`src/emails/layout.tsx`](../src/emails/layout.tsx).
 
+## Logo and app icon
+
+Settings → Workspace → Logo and icon (admins). Both are uploaded, not committed, so the repo stays a neutral template:
+
+- **Logo**: wide, on a light background (PNG, JPEG or WebP, under 2 MB). It replaces the letter and company name at the top of the sidebar and the phone's top bar, and the company name above the sign-in, invite and password pages. About 6:1 works best; it's drawn 28px tall.
+- **App icon**: square, at least 512 × 512 (PNG or JPEG, under 2 MB). It's the favicon, the iPhone and iPad Home Screen icon, the installed app's icons and the icon on push notifications. Android crops it to a circle, so keep the artwork within the middle 80%. Browsers keep an icon for up to an hour, and a phone keeps the icon it was installed with until it refreshes it.
+
+Without them, the app shows the company name with its first letter, and the icon is the first letter of `brand.name` on the brand color. Removing one goes back to that.
+
+They're stored with the other brand images (`src/lib/brand-files.ts`): private Vercel Blob under `brand/`, or `.data/uploads/brand/` on a local dev server without Blob, and served publicly from `/brand/logo/<name>` (each upload gets a new name). The icons are drawn at each size per request by `src/app/brand/icon/[variant]`, so the pages themselves stay static. Which files are in use is `workspace.look`.
+
 ## Keeping a private brand out of a public fork
 
-Keep the repo neutral and put your brand in the deployment: `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_BRAND_COLOR` and `NEXT_PUBLIC_APP_CONFIG` on the Vercel project, and the logo, address and signature in Settings (stored in the database). Your production deployment then builds straight from the public `main` branch, with no private branch to keep merged.
+Keep the repo neutral and put your brand in the deployment: `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_BRAND_COLOR` and `NEXT_PUBLIC_APP_CONFIG` on the Vercel project, and the app's logo and icon, the email logo, address and signature in Settings (stored in the database and Blob). Your production deployment then builds straight from the public `main` branch, with no private branch to keep merged.

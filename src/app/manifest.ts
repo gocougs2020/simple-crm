@@ -17,9 +17,10 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: appConfig.theme.browserColor,
     categories: ["business", "productivity"],
     icons: [
-      { src: "/icon/192", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icon/512", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icon/maskable", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      // The icon uploaded in Settings → Workspace, or the brand's letter (src/app/brand/icon).
+      { src: "/brand/icon/192", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/brand/icon/512", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/brand/icon/maskable", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
       { name: "Activities", url: "/activities" },

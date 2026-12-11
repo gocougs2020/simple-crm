@@ -3,8 +3,8 @@ import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { recordEvent } from "@/lib/crm/events";
 import { allCustomers, allSubscriptions, chargesSince, customersByEmail, getInvoice, invoicesSince, openInvoices, productNames, stripeAccounts, stripeConfigured, subscriptionsOf, type StripeCharge, type StripeCustomer, type StripeInvoice, type StripeSubscription } from "@/lib/stripe";
-import { chargeActivity, invoiceActivity, type ActivityRecord } from "./activity";
-import { collected, discountShare, liveStatuses, monthlyAmount, netMonthly } from "./rules";
+import { chargeActivity, invoiceActivity, offStripeActivity, type ActivityRecord } from "./activity";
+import { collected, discountShare, liveStatuses, monthlyAmount, netMonthly, paidOutsideStripe, type OffStripePayment } from "./rules";
 import { syncedProductLines, type ProductFamily } from "@/lib/product-rules";
 
 /**
@@ -33,23 +33,35 @@ const { stripeActivity, stripeCustomers, stripeSubscriptions } = schema;
 const rowsOf = <T>(r: unknown) => ((r as { rows?: T[] }).rows ?? (r as T[])) as T[];
 const at = (unix: number | null | undefined) => (unix ? new Date(unix * 1000) : null);
 
-/** What a customer paid and still owes, added up from their payments and open invoices. */
+/** What a customer paid and still owes, added up from their payments (those recorded outside Stripe too) and open invoices. */
 type Money = { collectedMonth: number; collectedYear: number; lastPaidAt: Date | null; owed: number; overdue: number };
 
 const DAY = 86_400;
+/**
+ * How much earlier than the payments the invoices are read from. A payment
+ * recorded outside Stripe has no charge: it's found on its invoice, which
+ * was made before it was paid.
+ */
+const INVOICE_LEAD = 90 * DAY;
 
-/** Adds up a year of payments and the open invoices, per customer. */
-function moneyByCustomer(charges: StripeCharge[], invoices: StripeInvoice[], now: Date) {
+/** Payments recorded outside Stripe on these invoices, each invoice once (an open one is listed twice), with each invoice for its number. */
+function offStripeOf(invoices: StripeInvoice[]) {
+  const byId = new Map(invoices.map((i) => [i.id, i]));
+  return [...byId.values()].flatMap((i) => paidOutsideStripe(i).map((p) => ({ p, invoice: i })));
+}
+
+/** Adds up a year of payments, those recorded outside Stripe included, and the open invoices, per customer. */
+function moneyByCustomer(charges: StripeCharge[], offStripe: OffStripePayment[], invoices: StripeInvoice[], now: Date) {
   const out = new Map<string, Money>();
   const of = (id: string) => out.get(id) ?? out.set(id, { collectedMonth: 0, collectedYear: 0, lastPaidAt: null, owed: 0, overdue: 0 }).get(id)!;
   const t = Math.floor(now.getTime() / 1000);
-  for (const c of charges) {
-    const got = collected(c);
-    if (!c.customer || !got || c.created < t - 365 * DAY) continue;
-    const m = of(c.customer);
+  const paid = [...charges.map((c) => ({ customer: c.customer, got: collected(c), at: c.created })), ...offStripe.map((p) => ({ customer: p.customer, got: p.amount, at: p.paidAt }))];
+  for (const { customer, got, at } of paid) {
+    if (!customer || got <= 0 || at < t - 365 * DAY) continue;
+    const m = of(customer);
     m.collectedYear += got;
-    if (c.created >= t - 30 * DAY) m.collectedMonth += got;
-    if (!m.lastPaidAt || c.created * 1000 > m.lastPaidAt.getTime()) m.lastPaidAt = new Date(c.created * 1000);
+    if (at >= t - 30 * DAY) m.collectedMonth += got;
+    if (!m.lastPaidAt || at * 1000 > m.lastPaidAt.getTime()) m.lastPaidAt = new Date(at * 1000);
   }
   for (const i of invoices) {
     if (!i.customer || i.status !== "open") continue;
@@ -147,7 +159,7 @@ async function saveSubscriptions(account: string, list: StripeSubscription[], na
   }
 }
 
-/** Saves invoices and payments for the Billing page. Each id once, so a payment listed twice can't break the batch. */
+/** Saves invoices and payments for the Billing page, payments recorded on the invoices outside Stripe too. Each id once, so a payment listed twice can't break the batch. */
 async function saveActivity(account: string, invoices: StripeInvoice[], charges: StripeCharge[], now: Date) {
   const rows = new Map<string, ActivityRecord>();
   for (const i of invoices) {
@@ -155,6 +167,7 @@ async function saveActivity(account: string, invoices: StripeInvoice[], charges:
     if (r) rows.set(r.id, r);
   }
   for (const c of charges) rows.set(c.id, chargeActivity(account, c));
+  for (const { p, invoice } of offStripeOf(invoices)) rows.set(p.id, offStripeActivity(account, p, invoice));
   const list = [...rows.values()];
   if (!list.length) return;
   const db = await getDb();
@@ -234,9 +247,10 @@ export async function syncStripe() {
         allSubscriptions(account),
         chargesSince(account, from ?? 0),
         openInvoices(account),
-        invoicesSince(account, from),
+        invoicesSince(account, from && from - INVOICE_LEAD),
       ]);
-      await saveCustomers(account, customers, started, moneyByCustomer(charges, unpaid, started));
+      const offStripe = offStripeOf([...invoices, ...unpaid]).map((x) => x.p);
+      await saveCustomers(account, customers, started, moneyByCustomer(charges, offStripe, unpaid, started));
       await saveSubscriptions(account, subscriptions, names, started);
       await saveActivity(account, [...invoices, ...unpaid], charges, started);
       if (from) await refreshClosedInvoices(account, started);
@@ -411,18 +425,20 @@ export async function syncClient(clientId: string) {
         const known = (await customersOfClient(clientId)).filter((c) => c.account === account).map((c) => c.customerId);
         const ids = [...new Set([...found.map((c) => c.id), ...known])].slice(0, 25);
         const since = Math.floor(now.getTime() / 1000) - 365 * DAY;
-        const [subs, charges, unpaid] = await Promise.all([
+        const [subs, charges, unpaid, invoices] = await Promise.all([
           Promise.all(ids.map((id) => subscriptionsOf(account, id))).then((x) => x.flat()),
           Promise.all(ids.map((id) => chargesSince(account, since, id))).then((x) => x.flat()),
           Promise.all(ids.map((id) => openInvoices(account, id))).then((x) => x.flat()),
+          // For payments recorded outside Stripe, which only their invoices show.
+          Promise.all(ids.map((id) => invoicesSince(account, since - INVOICE_LEAD, id))).then((x) => x.flat()),
         ]);
-        const money = moneyByCustomer(charges, unpaid, now);
+        const money = moneyByCustomer(charges, offStripeOf([...invoices, ...unpaid]).map((x) => x.p), unpaid, now);
         if (found.length) await saveCustomers(account, found, now, money);
         // Customers this run didn't read (linked by hand, or matched earlier) still get what they paid and owe.
         for (const id of known.filter((k) => !found.some((c) => c.id === k))) await db.update(stripeCustomers).set(money.get(id) ?? noMoney).where(and(eq(stripeCustomers.account, account), eq(stripeCustomers.customerId, id)));
-        // The payments and open invoices just read show on the Billing page now, not after the next daily run.
+        // The payments and invoices just read show on the Billing page now, not after the next daily run.
         // Not before the first full run has copied the account's history: it would take these for that history.
-        if (await hasActivity(account)) await saveActivity(account, unpaid, charges, now);
+        if (await hasActivity(account)) await saveActivity(account, [...invoices, ...unpaid], charges, now);
         if (subs.length) await saveSubscriptions(account, subs, await productNames(account, [...new Set(subs.flatMap((s) => s.items.data.map((i) => i.price.product)))]), now);
       } catch (err) {
         fresh = false;

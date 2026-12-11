@@ -86,6 +86,56 @@ export function collected(charge: { status: string; amount: number; amount_captu
   return Math.max(0, (charge.amount_captured ?? charge.amount) - (charge.amount_refunded ?? 0));
 }
 
+/** What Stripe says about how an invoice was paid, for finding what was paid outside Stripe. */
+export type InvoicePaidSource = {
+  id: string;
+  customer?: string | null;
+  status: string | null;
+  currency: string;
+  created: number;
+  amount_paid: number;
+  /** Older API versions: someone marked the whole invoice paid outside Stripe. */
+  paid_out_of_band?: boolean | null;
+  /** Newer API versions, when asked for: how much of it was paid outside Stripe. */
+  amount_paid_off_stripe?: number | null;
+  status_transitions?: { paid_at?: number | null } | null;
+  /** Newer API versions, when asked for: the first payments on it. A card payment is a charge or payment intent; anything else was recorded by hand. */
+  payments?: { data: { id: string; status: string; amount_paid: number | null; amount_requested?: number | null; currency: string; created: number; status_transitions?: { paid_at?: number | null } | null; payment?: { type?: string | null } | null }[]; has_more?: boolean } | null;
+};
+
+/** A payment recorded on an invoice outside Stripe: no charge stands for it, so the payments list wouldn't show it otherwise. */
+export type OffStripePayment = { id: string; invoice: string; customer: string | null; amount: number; currency: string; paidAt: number };
+
+/**
+ * Payments recorded on an invoice outside Stripe ("Mark as paid", "Record
+ * payment" in the Dashboard). Each recorded payment Stripe lists is a row;
+ * whatever of the off-Stripe total those rows don't cover is one more. The
+ * total is what Stripe says was paid off Stripe; when the payments list is
+ * complete it is also everything a paid invoice took that no charge or
+ * payment intent paid; with no list, the whole invoice if marked paid out of
+ * band.
+ */
+export function paidOutsideStripe(i: InvoicePaidSource): OffStripePayment[] {
+  const customer = i.customer ?? null;
+  const listed = i.payments?.data ?? [];
+  const paid = listed.filter((p) => p.status === "paid");
+  // A payment of unknown type counts as processed, so it is never reported as paid outside Stripe.
+  const processed = (p: (typeof listed)[number]) => !p.payment?.type || p.payment.type === "charge" || p.payment.type === "payment_intent";
+  const amountOf = (p: (typeof listed)[number]) => p.amount_paid ?? p.amount_requested ?? 0;
+  const rows: OffStripePayment[] = paid
+    .filter((p) => !processed(p))
+    .map((p) => ({ id: p.id, invoice: i.id, customer, amount: amountOf(p), currency: p.currency, paidAt: p.status_transitions?.paid_at ?? p.created }));
+  const stated = i.amount_paid_off_stripe ?? 0;
+  const total = !i.payments
+    ? stated || (i.paid_out_of_band && i.status === "paid" ? i.amount_paid : 0)
+    : !i.payments.has_more && i.status === "paid"
+      ? Math.max(stated, i.amount_paid - paid.filter(processed).reduce((sum, p) => sum + amountOf(p), 0))
+      : stated;
+  const rest = total - rows.reduce((sum, r) => sum + r.amount, 0);
+  if (rest > 0) rows.push({ id: `${i.id}:off-stripe`, invoice: i.id, customer, amount: rest, currency: i.currency, paidAt: i.status_transitions?.paid_at ?? i.created });
+  return rows;
+}
+
 /** Subscriptions that are still running, whether or not the last payment went through. */
 export const liveStatuses = ["active", "trialing", "past_due", "unpaid", "paused"] as const;
 

@@ -10,7 +10,7 @@ import { stripeConfigured } from "@/lib/stripe";
 import { listLabels } from "@/lib/crm/labels";
 import { listProductDescriptions } from "@/lib/crm/product-descriptions";
 import { allStripeProducts, parentOrganizations } from "@/lib/crm/records";
-import { getWorkspace } from "@/lib/workspace";
+import { appLook, getWorkspace } from "@/lib/workspace";
 import { getVapid } from "@/lib/push/vapid";
 
 export type TeamMember = { id: string; name: string; email: string; role: string; title: string | null; active: boolean };
@@ -53,7 +53,7 @@ export const getAppData = cache(async () => {
     getVapid(),
   ]);
   return {
-    workspace: { name: ws.name, currency: ws.currency, timezone: ws.timezone },
+    workspace: { name: ws.name, currency: ws.currency, timezone: ws.timezone, ...appLook(ws.look) },
     team: users.map((u): TeamMember => ({ id: u.id, name: u.name, email: u.email, role: u.role, title: u.title, active: !u.deactivatedAt && u.hasPassword })),
     pipelines: pipelines.map((p): Pipeline => ({ ...p, stages: stages.filter((s) => s.pipelineId === p.id) })),
     customFields: fields,

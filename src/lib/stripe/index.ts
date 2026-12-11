@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { parseStripeAccounts, type StripeAccount } from "./accounts";
 import type { Form } from "./changes";
 import type { StripePriceOption } from "./types";
-import { discountShare, invoiceItems, lineProduct, type InvoiceLine } from "./rules";
+import { discountShare, invoiceItems, lineProduct, paidOutsideStripe, type InvoiceLine, type InvoicePaidSource } from "./rules";
 
 /**
  * Stripe, for one or more Stripe accounts. Plain REST with a restricted key
@@ -37,7 +37,14 @@ export function stripeAccountLabel(id: string) {
   return accounts.find((a) => a.id === id)?.label ?? id;
 }
 
-export class StripeError extends Error {}
+export class StripeError extends Error {
+  /** Stripe's HTTP status, when Stripe answered. */
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 type Params = Record<string, string | string[] | number | undefined>;
 
@@ -61,7 +68,7 @@ async function get<T>(accountId: string, path: string, params: Params = {}): Pro
     signal: AbortSignal.timeout(20_000),
   });
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`);
+  if (!res.ok) throw new StripeError(body?.error?.message ?? `Stripe answered ${res.status}.`, res.status);
   return body as T;
 }
 
@@ -171,7 +178,7 @@ export type StripeInvoice = {
   description?: string | null;
   /** The first page of its lines (Stripe includes up to 10), for what it was for. */
   lines?: { data: InvoiceLine[]; has_more?: boolean } | null;
-};
+} & Omit<InvoicePaidSource, "id" | "status" | "currency" | "created" | "amount_paid">;
 
 /** A subscription planned ahead in Stripe. One that hasn't started has no subscription yet: its first phase says what will be billed and from when. */
 export type StripeSchedule = {
@@ -267,12 +274,30 @@ export const subscriptionsOf = (accountId: string, customerId: string) => listAl
 
 /** Payments since a time (unix seconds), for one customer or the whole account: what was actually collected. */
 export const chargesSince = (accountId: string, since: number, customerId?: string) => listAll<StripeCharge>(accountId, "charges", { "created[gte]": since, customer: customerId }, 200_000);
-/** Invoices made since a time (unix seconds), or ever without one, for the billing activity. Drafts come too; the sync leaves them out. */
-export const invoicesSince = (accountId: string, since?: number) => listAll<StripeInvoice>(accountId, "invoices", { "created[gte]": since }, 200_000);
+/**
+ * Asks for an invoice's payments and what was paid on it outside Stripe
+ * (`paidOutsideStripe`). Newer Stripe API versions say so only when asked;
+ * an account on an older version refuses the question (400), so it's asked
+ * for less, then nothing: those invoices carry `paid_out_of_band` instead.
+ */
+async function withOffStripe<T>(ask: (expand: string[]) => Promise<T>): Promise<T> {
+  for (const expand of [["payments", "amount_paid_off_stripe"], ["payments"]]) {
+    try {
+      return await ask(expand);
+    } catch (err) {
+      if (!(err instanceof StripeError) || err.status !== 400) throw err;
+    }
+  }
+  return ask([]);
+}
+const listInvoices = (accountId: string, params: Params, max?: number) => withOffStripe((expand) => listAll<StripeInvoice>(accountId, "invoices", { ...params, "expand[]": expand.map((e) => `data.${e}`) }, max));
+
+/** Invoices made since a time (unix seconds), or ever without one, for the billing activity, for one customer or the whole account. Drafts come too; the sync leaves them out. */
+export const invoicesSince = (accountId: string, since?: number, customerId?: string) => listInvoices(accountId, { "created[gte]": since, customer: customerId }, 200_000);
 /** One invoice, for one the daily window no longer reaches. */
-export const getInvoice = (accountId: string, id: string) => get<StripeInvoice>(accountId, `invoices/${encodeURIComponent(id)}`);
+export const getInvoice = (accountId: string, id: string) => withOffStripe((expand) => get<StripeInvoice>(accountId, `invoices/${encodeURIComponent(id)}`, { "expand[]": expand }));
 /** Invoices sent and not yet paid, for one customer or the whole account. */
-export const openInvoices = (accountId: string, customerId?: string) => listAll<StripeInvoice>(accountId, "invoices", { status: "open", customer: customerId });
+export const openInvoices = (accountId: string, customerId?: string) => listInvoices(accountId, { status: "open", customer: customerId });
 
 /** Product names by id. With `ids`, only those (100 at a time); without, every product in the account. */
 export async function productNames(accountId: string, ids?: string[]) {
@@ -292,7 +317,7 @@ export async function billingFor(accountId: string, customerId: string) {
   const [customer, subs, invoices, charges, methods, schedules] = await Promise.all([
     getCustomer(accountId, customerId),
     get<List<StripeSubscription>>(accountId, "subscriptions", { customer: customerId, status: "all", limit: 20, "expand[]": ["data.latest_invoice"] }),
-    get<List<StripeInvoice>>(accountId, "invoices", { customer: customerId, limit: INVOICE_HISTORY }),
+    withOffStripe((expand) => get<List<StripeInvoice>>(accountId, "invoices", { customer: customerId, limit: INVOICE_HISTORY, "expand[]": expand.map((e) => `data.${e}`) })),
     get<List<StripeCharge>>(accountId, "charges", { customer: customerId, limit: 25 }),
     get<List<StripePaymentMethod>>(accountId, `customers/${encodeURIComponent(customerId)}/payment_methods`, { limit: 20 }).catch(() => null),
     // Subscriptions set to start later. A key that can't read schedules just shows none.
@@ -338,6 +363,8 @@ export async function billingFor(accountId: string, customerId: string) {
         lines: (i.lines?.data ?? []).map((l) => ({ name: names.get(lineProduct(l) ?? "") ?? l.description ?? null, amount: l.amount ?? null })),
       })),
     charges: charges.data,
+    /** Payments recorded on its invoices outside Stripe, which no charge stands for. */
+    offStripe: invoices.data.flatMap(paidOutsideStripe),
     /** Null when the key can't read payment methods. */
     paymentMethods: methods ? methods.data.map((m) => ({ ...m, isDefault: m.id === customer.invoice_settings?.default_payment_method })) : null,
   };

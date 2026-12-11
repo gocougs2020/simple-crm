@@ -18,8 +18,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/icon/192",
-      badge: "/icon/192",
+      icon: "/brand/icon/192",
+      badge: "/brand/icon/192",
       // One notification per thing: a newer one about the same task replaces the old.
       tag: data.tag || undefined,
       renotify: !!data.tag,

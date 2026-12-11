@@ -91,7 +91,9 @@ export function BillingView({
   const overdue = customers.flatMap((c) => overdueOf(c.invoices));
   const overdueOwed = sum(overdue);
   const status = customers.length ? rollUpStatus(subs.map((s) => s.status)) : null;
-  const lastPaid = customers.flatMap((c) => c.charges.filter((x) => x.status === "succeeded" && !x.refunded)).sort((a, b) => b.created - a.created)[0];
+  const lastPaid = customers
+    .flatMap((c) => [...c.charges.filter((x) => x.status === "succeeded" && !x.refunded), ...c.offStripe.map((x) => ({ amount: x.amount, currency: x.currency, created: x.paidAt }))])
+    .sort((a, b) => b.created - a.created)[0];
   const delinquent = customers.some((c) => c.customer.delinquent);
 
   const refresh = () =>
@@ -400,7 +402,26 @@ function historyOf(c: CustomerBilling): HistoryRow[] {
       owner: c,
     };
   });
-  return [...invoices, ...payments];
+  // Recorded by hand in Stripe ("Mark as paid", "Record payment"): no charge or receipt, but money in all the same.
+  const recorded = c.offStripe.map((x): HistoryRow => {
+    const paid = byId.get(x.invoice);
+    const forWhat = paid ? invoiceFor(paid) : null;
+    return {
+      id: x.id,
+      kind: "payment",
+      shows: ["all", "payment"],
+      created: x.paidAt,
+      title: forWhat ?? "Paid outside Stripe",
+      detail: [paid?.number, forWhat ? "Paid outside Stripe" : null].filter(Boolean).join(" · "),
+      status: { label: "Paid", tone: "success" },
+      amount: x.amount,
+      owed: null,
+      currency: x.currency,
+      links: [],
+      owner: c,
+    };
+  });
+  return [...invoices, ...payments, ...recorded];
 }
 
 /**

@@ -249,6 +249,8 @@ export const workspace = pgTable("workspace", {
   currency: text("currency").notNull().default("USD"),
   timezone: text("timezone").notNull().default("America/Denver"),
   brand: jsonb("brand").$type<BrandKit>().notNull().default({}),
+  /** The app's own logo and icon (Settings → Workspace), kept out of the code so a fork starts neutral. */
+  look: jsonb("look").$type<AppLook>().notNull().default({}),
   email: jsonb("email").$type<EmailSettings>().notNull().default({}),
   phone: jsonb("phone").$type<PhoneSettings>().notNull().default({}),
   updatedAt: updatedAt(),
@@ -281,6 +283,17 @@ export type EmailSettings = {
   webhookSecret?: string;
   /** The events it was connected with, so Settings can tell when it needs reconnecting for newer ones (delivery reports). */
   webhookEvents?: string[];
+};
+/**
+ * The app's own logo and icon, uploaded in Settings → Workspace: each a file
+ * name under brand/ in the file store (`src/lib/brand-files.ts`). Empty shows
+ * the workspace name and the brand's first letter, as a fresh deployment does.
+ */
+export type AppLook = {
+  /** Wide: the sidebar, the phone's top bar and the sign-in pages. */
+  logo?: string;
+  /** Square: the favicon, the Home Screen icon and the installed app's icons. */
+  icon?: string;
 };
 /** What every email from the CRM is wrapped in. Everything is optional; blanks fall back to the workspace name and plain styling. */
 export type BrandKit = {

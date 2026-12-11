@@ -21,6 +21,14 @@ export const metadata: Metadata = {
   // Installed on an iPhone or iPad: full screen, with its own name under the icon.
   appleWebApp: { capable: true, title: pwa.shortName, statusBarStyle: "default" },
   formatDetection: { telephone: false },
+  // Served per request (src/app/brand/icon), so an icon uploaded in Settings → Workspace needs no deploy and this page stays static.
+  icons: {
+    icon: [
+      { url: "/brand/icon/32", sizes: "32x32", type: "image/png" },
+      { url: "/brand/icon/192", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/brand/icon/apple", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = { themeColor: theme.browserColor, viewportFit: "cover" };

@@ -1,7 +1,8 @@
 "use client";
 
+import clsx from "clsx";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { addSampleData, updateWorkspace } from "@/actions/settings";
 import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Section } from "./nav";
 
 const currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "NZD", "MXN", "JPY", "INR", "CHF", "SEK", "BRL", "ZAR", "SGD"];
 
-export function WorkspaceSettings({ canAddSample }: { canAddSample: boolean }) {
+export function WorkspaceSettings({ canAddSample, canUpload }: { canAddSample: boolean; canUpload: boolean }) {
   const { workspace, workspaceTimezone } = useApp();
   const router = useRouter();
   const [name, setName] = useState(workspace.name);
@@ -63,6 +64,26 @@ export function WorkspaceSettings({ canAddSample }: { canAddSample: boolean }) {
           </div>
         </form>
       </Section>
+      <Section title="Logo and icon" description="Brand the app for your team. Without them, it shows the company name and its first letter.">
+        <div className="divide-y divide-line">
+          <LookImage
+            kind="logo"
+            label="Logo"
+            hint="Wide, on a light background: the sidebar, the phone's top bar and the sign-in page. PNG, JPEG or WebP, under 2 MB."
+            url={workspace.logo}
+            accept="image/png,image/jpeg,image/webp"
+            canUpload={canUpload}
+          />
+          <LookImage
+            kind="icon"
+            label="App icon"
+            hint="Square, at least 512 × 512: the browser tab, the Home Screen and the installed app. PNG or JPEG, under 2 MB. Browsers can take an hour to show a new one."
+            url={workspace.icon}
+            accept="image/png,image/jpeg"
+            canUpload={canUpload}
+          />
+        </div>
+      </Section>
       {canAddSample ? (
         <Section title="Sample data" description="Local development only. Adds a few organizations, people, clients in each category with their Stripe billing, and activities so you can try things out.">
           <div className="p-5">
@@ -84,5 +105,58 @@ export function WorkspaceSettings({ canAddSample }: { canAddSample: boolean }) {
         </Section>
       ) : null}
     </>
+  );
+}
+
+/** One of the app's images: what it shows now, and uploading or removing it (/api/brand/app). */
+function LookImage({ kind, label, hint, url, accept, canUpload }: { kind: "logo" | "icon"; label: string; hint: string; url: string | null; accept: string; canUpload: boolean }) {
+  const router = useRouter();
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async (init: RequestInit, done: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(init.method === "DELETE" ? `/api/brand/app?kind=${kind}` : "/api/brand/app", init);
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) return void toast.error(json.error ?? `Couldn't change the ${label.toLowerCase()}. Try again.`);
+      toast.success(done);
+      router.refresh();
+    } finally {
+      setBusy(false);
+      if (file.current) file.current.value = "";
+    }
+  };
+  const upload = (f: File) => {
+    const form = new FormData();
+    form.set("kind", kind);
+    form.set("file", f);
+    return send({ method: "POST", body: form }, `${label} updated`);
+  };
+  return (
+    <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center">
+      <div className={clsx("flex shrink-0 items-center justify-center rounded-md border border-line bg-canvas", kind === "logo" ? "h-14 w-full sm:w-56" : "size-14")}>
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- an uploaded image of unknown size, served as is
+          <img src={url} alt={`Current ${label.toLowerCase()}`} className={kind === "logo" ? "h-8 max-w-[90%] object-contain" : "size-12 rounded-md object-contain"} />
+        ) : (
+          <span className="text-[12.5px] text-muted">None yet</span>
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13.5px] font-medium text-primary">{label}</p>
+        <p className="mt-0.5 text-[12.5px] text-muted">{canUpload ? hint : "Connect Vercel Blob to upload images."}</p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <input ref={file} type="file" accept={accept} hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+        {url ? (
+          <Button variant="ghost" disabled={busy} onClick={() => send({ method: "DELETE" }, `${label} removed`)}>
+            Remove
+          </Button>
+        ) : null}
+        <Button variant="outline" loading={busy} disabled={!canUpload} onClick={() => file.current?.click()}>
+          {url ? "Replace" : "Upload"}
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -5,11 +5,11 @@
  * the full name, or a first name nobody else on the team shares.
  */
 
-import { AGENT_MENTION_ID, findMentions, mentionAliases } from "@/lib/crm/mentions";
+import { AGENT_MENTION_ID, EVERYONE_MENTION, EVERYONE_MENTION_ID, findMentions, mentionAliases } from "@/lib/crm/mentions";
 
 type Teammate = { id: string; name: string; active: boolean };
 
-export type ChatSegment = { kind: "text"; text: string } | { kind: "mention"; text: string; userId: string } | { kind: "agent"; text: string } | { kind: "link"; text: string; href: string };
+export type ChatSegment = { kind: "text"; text: string } | { kind: "mention"; text: string; userId: string } | { kind: "agent"; text: string } | { kind: "everyone"; text: string } | { kind: "link"; text: string; href: string };
 
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_FILES = 10;
@@ -25,12 +25,13 @@ const anyLink = new RegExp(`${labeledPattern.source}|${linkPattern.source}`, "gi
 
 function splitMentions(text: string, team: Teammate[], agent: readonly string[]): ChatSegment[] {
   const aliases = mentionAliases(team);
-  const found = findMentions(text, [...[...aliases].map(([id, names]) => ({ id, aliases: names })), ...(agent.length ? [{ id: AGENT_MENTION_ID, aliases: agent }] : [])]);
+  const found = findMentions(text, [...[...aliases].map(([id, names]) => ({ id, aliases: names })), ...(agent.length ? [{ id: AGENT_MENTION_ID, aliases: agent }] : []), { id: EVERYONE_MENTION_ID, aliases: [EVERYONE_MENTION] }]);
   const out: ChatSegment[] = [];
   let last = 0;
   for (const m of found) {
     if (m.start > last) out.push({ kind: "text", text: text.slice(last, m.start) });
     if (m.id === AGENT_MENTION_ID) out.push({ kind: "agent", text: text.slice(m.start, m.end) });
+    else if (m.id === EVERYONE_MENTION_ID) out.push({ kind: "everyone", text: text.slice(m.start, m.end) });
     else out.push({ kind: "mention", text: text.slice(m.start, m.end), userId: m.id });
     last = m.end;
   }

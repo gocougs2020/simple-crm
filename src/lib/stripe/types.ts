@@ -1,6 +1,6 @@
 /** What the billing card gets from the server. Free of server-only imports so the browser can share the types. */
 
-import type { NextCharge } from "./rules";
+import type { NextCharge, OffStripePayment } from "./rules";
 
 export type SubStatus = "active" | "past_due" | "unpaid" | "canceled" | "incomplete" | "incomplete_expired" | "trialing" | "paused";
 
@@ -45,6 +45,8 @@ export type CustomerBilling = {
     memo: string | null;
   }[];
   charges: { id: string; amount: number; refunded: boolean; refundedAmount: number; currency: string; status: "succeeded" | "pending" | "failed"; created: number; description: string | null; /** The invoice it paid, when it paid one. */ invoice: string | null; failure: string | null; receipt: string | null; method: string | null }[];
+  /** Payments recorded on its invoices outside Stripe ("Mark as paid", "Record payment"), which no charge stands for. */
+  offStripe: OffStripePayment[];
   /** Null when the key can't read payment methods. */
   paymentMethods: PaymentMethod[] | null;
 };

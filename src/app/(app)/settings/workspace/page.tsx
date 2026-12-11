@@ -5,6 +5,7 @@ import { WorkspaceSettings } from "@/components/settings/workspace";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { getDb, schema } from "@/db";
 import { requireAdminPage } from "@/lib/auth";
+import { blobConfigured } from "@/lib/files";
 
 export const metadata: Metadata = { title: "Workspace" };
 
@@ -20,5 +21,6 @@ async function Workspace() {
   await requireAdminPage();
   const db = await getDb();
   const [{ n }] = await db.select({ n: count() }).from(schema.people);
-  return <WorkspaceSettings canAddSample={!process.env.VERCEL && n === 0} />;
+  // Locally, images go to the dev server's disk when Blob isn't connected.
+  return <WorkspaceSettings canAddSample={!process.env.VERCEL && n === 0} canUpload={blobConfigured() || !process.env.VERCEL} />;
 }

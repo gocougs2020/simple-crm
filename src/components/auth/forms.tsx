@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { requestPasswordReset, setPassword, setupWorkspace, signIn, type AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { FormError } from "./auth-frame";
+import { FormError } from "./form-error";
 import { PasswordInput } from "./password-input";
 
 export function SignInForm({ next }: { next?: string }) {

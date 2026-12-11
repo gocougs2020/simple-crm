@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseStripeAccounts } from "./accounts";
 import { changeSubscriptionForm, newSubscriptionForm, per, toCents } from "./changes";
-import { collected, discountShare, invoiceItems, monthlyAmount, netMonthly, nextCharge, perMonth, rollUpStatus, upcomingByLine } from "./rules";
+import { collected, discountShare, invoiceItems, monthlyAmount, netMonthly, nextCharge, paidOutsideStripe, perMonth, rollUpStatus, upcomingByLine } from "./rules";
 
 describe("Stripe accounts from the environment", () => {
   it("reads one account per STRIPE_SECRET_KEY variable, named by its suffix", () => {
@@ -259,5 +259,57 @@ describe("The next charge or invoice per product line", () => {
   it("never calls a draft overdue, even one with only the day it was made", () => {
     const out = upcomingByLine([{ ...none, unpaid: [{ at: 100, dated: false, dueDate: null, remaining: 9_000, currency: "usd", lines: [{ name: "VRA", amount: 9_000 }] }] }], 1_000);
     assert.deepEqual(out.VRA, { at: 100, amount: 9_000, currency: "usd", kind: "invoice", partial: false, overdue: false, undated: true });
+  });
+});
+
+describe("Payments recorded outside Stripe", () => {
+  const invoice = { id: "in_1", status: "paid", currency: "usd", created: 100, amount_paid: 50_000, status_transitions: { paid_at: 200 } };
+  const payment = (id: string, type: string, amount: number, status = "paid") => ({ id, status, amount_paid: status === "paid" ? amount : null, amount_requested: amount, currency: "usd", created: 150, status_transitions: { paid_at: 300 }, payment: { type } });
+
+  it("finds nothing on an invoice paid by card", () => {
+    assert.deepEqual(paidOutsideStripe(invoice), []);
+    assert.deepEqual(paidOutsideStripe({ ...invoice, payments: { data: [payment("inpay_1", "payment_intent", 50_000)] } }), []);
+  });
+
+  it("takes the whole invoice when it was marked paid out of band", () => {
+    assert.deepEqual(paidOutsideStripe({ ...invoice, paid_out_of_band: true }), [{ id: "in_1:off-stripe", invoice: "in_1", customer: null, amount: 50_000, currency: "usd", paidAt: 200 }]);
+    assert.deepEqual(paidOutsideStripe({ ...invoice, status: "open", paid_out_of_band: true }), []);
+  });
+
+  it("takes what Stripe says was paid off Stripe, for part of an invoice", () => {
+    assert.deepEqual(paidOutsideStripe({ ...invoice, customer: "cus_1", status: "open", amount_paid_off_stripe: 20_000 }), [{ id: "in_1:off-stripe", invoice: "in_1", customer: "cus_1", amount: 20_000, currency: "usd", paidAt: 200 }]);
+  });
+
+  it("adds what a cut-short payments list leaves out, from what Stripe says was paid off Stripe", () => {
+    const payments = { data: [payment("inpay_a", "payment_record", 15_000)], has_more: true };
+    assert.deepEqual(
+      paidOutsideStripe({ ...invoice, amount_paid_off_stripe: 40_000, payments }).map((p) => [p.id, p.amount, p.paidAt]),
+      [
+        ["inpay_a", 15_000, 300],
+        ["in_1:off-stripe", 25_000, 200],
+      ],
+    );
+  });
+
+  it("takes what no charge paid on a paid invoice whose payments are all listed, when Stripe says nothing else", () => {
+    // An account that lists payments but has neither paid_out_of_band nor amount_paid_off_stripe.
+    assert.deepEqual(
+      paidOutsideStripe({ ...invoice, payments: { data: [payment("inpay_card", "payment_intent", 10_000, "canceled")], has_more: false } }).map((p) => [p.id, p.amount]),
+      [["in_1:off-stripe", 50_000]],
+    );
+    assert.deepEqual(paidOutsideStripe({ ...invoice, payments: { data: [payment("inpay_card", "payment_intent", 50_000)], has_more: false } }), []);
+    // Only a paid invoice: an open one's payments may simply not have come in.
+    assert.deepEqual(paidOutsideStripe({ ...invoice, status: "open", amount_paid: 0, payments: { data: [], has_more: false } }), []);
+  });
+
+  it("lists each recorded payment, leaving out card payments and ones not paid", () => {
+    const payments = { data: [payment("inpay_card", "payment_intent", 10_000), payment("inpay_a", "payment_record", 15_000), payment("inpay_b", "payment_record", 25_000), payment("inpay_c", "payment_record", 5_000, "canceled")] };
+    assert.deepEqual(
+      paidOutsideStripe({ ...invoice, paid_out_of_band: true, amount_paid_off_stripe: 40_000, payments }).map((p) => [p.id, p.amount, p.paidAt]),
+      [
+        ["inpay_a", 15_000, 300],
+        ["inpay_b", 25_000, 300],
+      ],
+    );
   });
 });

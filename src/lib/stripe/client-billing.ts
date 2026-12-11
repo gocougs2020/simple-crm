@@ -60,6 +60,7 @@ function slim(b: Billing, c: { matchedEmail: string | null; byHand: boolean; col
             ? brandName(c.payment_method_details.type)
             : null,
     })),
+    offStripe: b.offStripe,
     paymentMethods: b.paymentMethods
       ? b.paymentMethods.map((m) => ({
           id: m.id,
