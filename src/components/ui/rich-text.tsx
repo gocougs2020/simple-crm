@@ -7,7 +7,15 @@ import { useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import type { MentionOption } from "./mention-menu";
 
-export type RichTextHandle = { clear: () => void; focus: () => void; insert: (html: string) => void; setContent: (html: string) => void; isEmpty: () => boolean };
+export type RichTextHandle = {
+  clear: () => void;
+  focus: () => void;
+  insert: (html: string) => void;
+  setContent: (html: string) => void;
+  isEmpty: () => boolean;
+  /** Puts dictated text in as `dictation` does: at the cursor, or at the end. For a microphone kept outside the box. */
+  dictate: (text: string) => void;
+};
 
 export type RichTextProps = {
   value?: string;
@@ -109,6 +117,12 @@ export function RichText({ handle, ...props }: RichTextProps) {
       insert: (html: string) => (inner.current ? inner.current.insert(html) : latest.current.onChange?.(`${latest.current.value ?? ""}${html}`)),
       setContent: (html: string) => (inner.current ? inner.current.setContent(html) : latest.current.onChange?.(html)),
       isEmpty: () => (inner.current ? inner.current.isEmpty() : !latest.current.value),
+      dictate: (text: string) => {
+        if (inner.current) return inner.current.dictate(text);
+        const value = latest.current.value ?? "";
+        const safe = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        latest.current.onChange?.(value ? `${value} ${safe}` : safe);
+      },
     }),
     [],
   );

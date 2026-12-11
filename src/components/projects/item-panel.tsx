@@ -4,7 +4,8 @@ import clsx from "clsx";
 import { useRef, useState, useTransition, type DragEvent, type RefObject } from "react";
 import { ArrowTopRightOnSquareIcon, EllipsisHorizontalIcon, LinkIcon, PaperClipIcon, TrashIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { addComment, deleteComment, deleteItem, updateItem } from "@/actions/projects";
-import { useApp } from "@/components/app-context";
+import { useApp, useDictationOn } from "@/components/app-context";
+import { Dictation } from "@/components/dictation/dictation";
 import { Attachments, pastedFiles, type AttachmentsHandle } from "@/components/files/attachments";
 import { useUploader } from "@/components/files/files-panel";
 import { Avatar } from "@/components/ui/avatar";
@@ -243,12 +244,13 @@ function useFileDrop(enabled: boolean, onFiles: (files: File[]) => void) {
   };
 }
 
-/** The paperclip in a text box's toolbar. */
+/** "Attach" in a text box's toolbar: worded, so it reads apart from the link button beside it. */
 function AttachButton({ onClick, disabled, label }: { onClick: () => void; disabled?: boolean; label: string }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="inline-flex size-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-secondary disabled:opacity-50" aria-label={label} title={label}>
-      <PaperClipIcon className="size-4" aria-hidden />
-    </button>
+    <Button size="sm" variant="ghost" className="h-7" onClick={onClick} disabled={disabled} title={label}>
+      <PaperClipIcon />
+      Attach
+    </Button>
   );
 }
 
@@ -279,7 +281,7 @@ function Description({ item, files, onSave, onLinks }: { item: ItemDetail; files
         place={{ origin: "project", projectItemId: item.id }}
         canAdd={canEdit}
         max={MAX_ITEM_ATTACHMENTS}
-        empty={editing ? `Drop files or paste a screenshot here, or use the paperclip. Up to ${MAX_ITEM_ATTACHMENTS}.` : null}
+        empty={editing ? `Drop files or paste a screenshot here, or use Attach. Up to ${MAX_ITEM_ATTACHMENTS}.` : null}
       />
     </>
   );
@@ -493,6 +495,7 @@ function describe(h: ItemHistory, member: (id: string | null) => { name: string 
  */
 function CommentBox({ itemId }: { itemId: string }) {
   const mentions = useMentionOptions();
+  const speak = useDictationOn();
   const editor = useRef<RichTextHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
   const uploader = useUploader({ origin: "project", projectItemId: itemId });
@@ -537,7 +540,8 @@ function CommentBox({ itemId }: { itemId: string }) {
         attach(list);
       }}
     >
-      <RichText handle={editor} value={body} onChange={setBody} onSubmit={post} mentions={mentions} toolbar={false} dictation minHeight={44} placeholder="Comment, or @mention a teammate" />
+      {/* No toolbar row over the text: the microphone sits with Attach below. */}
+      <RichText handle={editor} value={body} onChange={setBody} onSubmit={post} mentions={mentions} toolbar={false} minHeight={44} placeholder="Comment, or @mention a teammate" />
       <input
         ref={picker}
         type="file"
@@ -553,6 +557,7 @@ function CommentBox({ itemId }: { itemId: string }) {
           <PaperClipIcon />
           Attach
         </Button>
+        {speak ? <Dictation onText={(text) => editor.current?.dictate(text)} /> : null}
         {attached.map((f, i) => (
           <span key={`${f.name}-${i}`} className="inline-flex h-7 max-w-48 items-center gap-1 rounded-full border border-line bg-sunken pr-1 pl-2.5 text-[12px] text-secondary">
             <span className="truncate">{f.name}</span>

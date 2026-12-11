@@ -45,6 +45,8 @@
   --color-neutral-border: var(--neutral-border);
   --color-mention: var(--mention);
   --color-mention-surface: var(--mention-surface);
+  --color-mention-me: var(--mention-me);
+  --color-mention-me-surface: var(--mention-me-surface);
   --color-note-surface: var(--note-surface);
   --color-note-border: var(--note-border);
   --color-toast-success-icon: var(--toast-success-icon);
