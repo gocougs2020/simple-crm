@@ -86,6 +86,40 @@ export function collected(charge: { status: string; amount: number; amount_captu
   return Math.max(0, (charge.amount_captured ?? charge.amount) - (charge.amount_refunded ?? 0));
 }
 
+/** What Stripe says about how an invoice was paid, for finding what was paid outside Stripe. */
+export type InvoicePaidSource = {
+  id: string;
+  status: string | null;
+  currency: string;
+  created: number;
+  amount_paid: number;
+  /** Older API versions: someone marked the whole invoice paid outside Stripe. */
+  paid_out_of_band?: boolean | null;
+  /** Newer API versions, when asked for: how much of it was paid outside Stripe. */
+  amount_paid_off_stripe?: number | null;
+  status_transitions?: { paid_at?: number | null } | null;
+  /** Newer API versions, when asked for: the first payments on it. A card payment is a charge or payment intent; anything else was recorded by hand. */
+  payments?: { data: { id: string; status: string; amount_paid: number | null; amount_requested?: number | null; currency: string; created: number; status_transitions?: { paid_at?: number | null } | null; payment?: { type?: string | null } | null }[] } | null;
+};
+
+/** A payment recorded on an invoice outside Stripe: no charge stands for it, so the payments list wouldn't show it otherwise. */
+export type OffStripePayment = { id: string; invoice: string; amount: number; currency: string; paidAt: number };
+
+/**
+ * Payments recorded on an invoice outside Stripe ("Mark as paid", "Record
+ * payment" in the Dashboard): each recorded payment when Stripe lists them,
+ * else what it says was paid off Stripe, else the whole invoice when it was
+ * marked paid out of band.
+ */
+export function paidOutsideStripe(i: InvoicePaidSource): OffStripePayment[] {
+  const paidAt = i.status_transitions?.paid_at ?? i.created;
+  const recorded = (i.payments?.data ?? []).filter((p) => p.status === "paid" && p.payment?.type && p.payment.type !== "charge" && p.payment.type !== "payment_intent");
+  if (recorded.length) return recorded.map((p) => ({ id: p.id, invoice: i.id, amount: p.amount_paid ?? p.amount_requested ?? 0, currency: p.currency, paidAt: p.status_transitions?.paid_at ?? p.created }));
+  if (i.amount_paid_off_stripe) return [{ id: `${i.id}:off-stripe`, invoice: i.id, amount: i.amount_paid_off_stripe, currency: i.currency, paidAt }];
+  if (i.paid_out_of_band && i.status === "paid") return [{ id: `${i.id}:off-stripe`, invoice: i.id, amount: i.amount_paid, currency: i.currency, paidAt }];
+  return [];
+}
+
 /** Subscriptions that are still running, whether or not the last payment went through. */
 export const liveStatuses = ["active", "trialing", "past_due", "unpaid", "paused"] as const;
 

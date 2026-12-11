@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { parseStripeAccounts, type StripeAccount } from "./accounts";
 import type { Form } from "./changes";
 import type { StripePriceOption } from "./types";
-import { discountShare, invoiceItems, lineProduct, type InvoiceLine } from "./rules";
+import { discountShare, invoiceItems, lineProduct, paidOutsideStripe, type InvoiceLine, type InvoicePaidSource } from "./rules";
 
 /**
  * Stripe, for one or more Stripe accounts. Plain REST with a restricted key
@@ -171,7 +171,7 @@ export type StripeInvoice = {
   description?: string | null;
   /** The first page of its lines (Stripe includes up to 10), for what it was for. */
   lines?: { data: InvoiceLine[]; has_more?: boolean } | null;
-};
+} & Omit<InvoicePaidSource, "id" | "status" | "currency" | "created" | "amount_paid">;
 
 /** A subscription planned ahead in Stripe. One that hasn't started has no subscription yet: its first phase says what will be billed and from when. */
 export type StripeSchedule = {
@@ -287,12 +287,28 @@ export async function productNames(accountId: string, ids?: string[]) {
 /** How many invoices of a customer the detail view reads. Older ones are a click away in Stripe. */
 export const INVOICE_HISTORY = 60;
 
+/**
+ * A customer's latest invoices, with what was paid on each outside Stripe.
+ * Newer Stripe API versions say so only when asked (`payments`,
+ * `amount_paid_off_stripe`); an account on an older version refuses to be
+ * asked, and its invoices carry `paid_out_of_band` instead.
+ */
+async function invoicesWithPayments(accountId: string, customerId: string) {
+  const params = { customer: customerId, limit: INVOICE_HISTORY };
+  try {
+    return await get<List<StripeInvoice>>(accountId, "invoices", { ...params, "expand[]": ["data.payments", "data.amount_paid_off_stripe"] });
+  } catch (err) {
+    if (!(err instanceof StripeError)) throw err;
+    return get<List<StripeInvoice>>(accountId, "invoices", params);
+  }
+}
+
 /** Everything the billing card and its detail view show for one customer, in parallel. Saved cards need the key to read payment methods; without that they're left out. */
 export async function billingFor(accountId: string, customerId: string) {
   const [customer, subs, invoices, charges, methods, schedules] = await Promise.all([
     getCustomer(accountId, customerId),
     get<List<StripeSubscription>>(accountId, "subscriptions", { customer: customerId, status: "all", limit: 20, "expand[]": ["data.latest_invoice"] }),
-    get<List<StripeInvoice>>(accountId, "invoices", { customer: customerId, limit: INVOICE_HISTORY }),
+    invoicesWithPayments(accountId, customerId),
     get<List<StripeCharge>>(accountId, "charges", { customer: customerId, limit: 25 }),
     get<List<StripePaymentMethod>>(accountId, `customers/${encodeURIComponent(customerId)}/payment_methods`, { limit: 20 }).catch(() => null),
     // Subscriptions set to start later. A key that can't read schedules just shows none.
@@ -338,6 +354,8 @@ export async function billingFor(accountId: string, customerId: string) {
         lines: (i.lines?.data ?? []).map((l) => ({ name: names.get(lineProduct(l) ?? "") ?? l.description ?? null, amount: l.amount ?? null })),
       })),
     charges: charges.data,
+    /** Payments recorded on its invoices outside Stripe, which no charge stands for. */
+    offStripe: invoices.data.flatMap(paidOutsideStripe),
     /** Null when the key can't read payment methods. */
     paymentMethods: methods ? methods.data.map((m) => ({ ...m, isDefault: m.id === customer.invoice_settings?.default_payment_method })) : null,
   };
