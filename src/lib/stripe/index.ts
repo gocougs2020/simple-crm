@@ -295,12 +295,15 @@ export const INVOICE_HISTORY = 60;
  */
 async function invoicesWithPayments(accountId: string, customerId: string) {
   const params = { customer: customerId, limit: INVOICE_HISTORY };
-  try {
-    return await get<List<StripeInvoice>>(accountId, "invoices", { ...params, "expand[]": ["data.payments", "data.amount_paid_off_stripe"] });
-  } catch (err) {
-    if (!(err instanceof StripeError)) throw err;
-    return get<List<StripeInvoice>>(accountId, "invoices", params);
+  // The most this account's version answers, then less.
+  for (const expand of [["data.payments", "data.amount_paid_off_stripe"], ["data.payments"]]) {
+    try {
+      return await get<List<StripeInvoice>>(accountId, "invoices", { ...params, "expand[]": expand });
+    } catch (err) {
+      if (!(err instanceof StripeError)) throw err;
+    }
   }
+  return get<List<StripeInvoice>>(accountId, "invoices", params);
 }
 
 /** Everything the billing card and its detail view show for one customer, in parallel. Saved cards need the key to read payment methods; without that they're left out. */
