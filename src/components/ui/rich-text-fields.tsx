@@ -10,7 +10,7 @@ import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/menu";
-import { campaignMergeTags, cleanFallback, defaultFallback, findMergeTags, mergeTagLabels, mergeTags, mergeTagText, type MergeTag } from "@/lib/email/merge-tags";
+import { campaignMergeTags, cleanFallback, defaultFallback, findMergeTags, isMergeTag, mergeTagLabels, mergeTags, mergeTagText, type MergeTag } from "@/lib/email/merge-tags";
 
 /** Which fields an editor offers: an email's (with the sender's) or a campaign's (without). */
 export type FieldSet = "email" | "campaign";
@@ -20,7 +20,7 @@ type Custom = { key: string; label: string };
 /** A field's name as a teammate reads it: "First name", or a custom field's label. */
 export function fieldLabel(tag: string, custom: Custom[]) {
   if (tag.startsWith("custom.")) return custom.find((f) => f.key === tag.slice(7))?.label ?? tag.slice(7).replace(/_/g, " ");
-  return mergeTagLabels[tag as MergeTag] ?? tag;
+  return Object.hasOwn(mergeTagLabels, tag) ? mergeTagLabels[tag as MergeTag] : tag;
 }
 
 /** The fields an editor offers, for the "/" menu: built-in ones first, then the person's custom fields. */
@@ -53,9 +53,10 @@ export const MergeField = Node.create({
       {
         tag: "span[data-merge-tag]",
         getAttrs: (el) => {
+          // A marker for a field that doesn't exist stays as plain text.
           const found = findMergeTags(el.textContent ?? "")[0];
-          const tag = found?.tag ?? el.getAttribute("data-merge-tag");
-          return tag ? { tag, fallback: found?.fallback ?? null } : false;
+          const tag = found?.tag ?? el.getAttribute("data-merge-tag")?.toLowerCase();
+          return tag && isMergeTag(tag) ? { tag, fallback: found?.fallback ?? null } : false;
         },
       },
     ];

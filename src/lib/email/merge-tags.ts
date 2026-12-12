@@ -52,12 +52,17 @@ export type MergeValues = Partial<Record<MergeTag, string | null>> & {
 
 const pattern = () => /\{\{\s*([a-z_]+|custom\.[a-z0-9_]+)\s*(?:\|([^{}|]*))?\}\}/gi;
 
+/** Whether a name is a field that fills in when sent: one of `mergeTags` or a custom field (custom.<key>). Never an inherited name like "__proto__". */
+export function isMergeTag(name: string) {
+  return (mergeTags as readonly string[]).includes(name) || (/^custom\.[a-z0-9_]+$/.test(name) && !(name.slice(7) in Object.prototype));
+}
+
 /** The tags in a piece of text that fill in when sent: known tags and custom fields, with where each starts and ends and its fallback, if any. */
 export function findMergeTags(text: string) {
   const found: { start: number; end: number; tag: string; fallback: string | null }[] = [];
   for (const m of text.matchAll(pattern())) {
     const tag = m[1].toLowerCase();
-    if (!tag.startsWith("custom.") && !(mergeTags as readonly string[]).includes(tag)) continue;
+    if (!isMergeTag(tag)) continue;
     found.push({ start: m.index, end: m.index + m[0].length, tag, fallback: m[2]?.trim() || null });
   }
   return found;
@@ -115,7 +120,7 @@ export function fillMergeTags(text: string, values: MergeValues, escape: (s: str
   return text.replace(pattern(), (match, raw: string, fallback?: string) => {
     const name = raw.toLowerCase();
     let v: string | null | undefined;
-    if (name.startsWith("custom.")) v = values.custom?.[name.slice(7)];
+    if (name.startsWith("custom.")) v = values.custom && Object.hasOwn(values.custom, name.slice(7)) ? values.custom[name.slice(7)] : null;
     else if ((mergeTags as readonly string[]).includes(name)) v = values[name as MergeTag];
     else return match;
     v = v?.trim();
