@@ -221,6 +221,16 @@ export async function respondContext(user: User, target: RespondTarget, mode: Re
 
 export type RespondContext = Awaited<ReturnType<typeof respondContext>>;
 
+/**
+ * What fields from a template say in an answer going to `address`: worked out
+ * the same way sending does (mergeValuesFor), for the dialog to show in the
+ * fields' chips before it's sent.
+ */
+export async function respondFieldValues(user: User, target: RespondTarget, address: string) {
+  const loaded = await loadOriginal(target, user);
+  return mergeValuesFor(bareAddress(address), loaded.links, user);
+}
+
 export type RespondInput = { target: RespondTarget; mode: RespondMode; to: string[]; cc: string[]; subject: string; body: string };
 
 /** Sends the reply or forward and logs it. Returns where it went out from. */

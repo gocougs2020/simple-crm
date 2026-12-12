@@ -12,7 +12,7 @@ import { touch, touchPeople } from "@/lib/crm/events";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/crm/schemas";
 import { setActivityPeople } from "@/lib/crm/service/activities";
 import { planRecipients } from "@/lib/email/recipients";
-import { respondContext, sendResponse, type RespondContext } from "@/lib/email/respond";
+import { respondContext, respondFieldValues, sendResponse, type RespondContext } from "@/lib/email/respond";
 import { fromAs, getResend, sendEmail } from "@/lib/email";
 import { loadAttachments, resolveAttachments } from "@/lib/email/attachments";
 import { assertInboxInScope, InboxError } from "@/lib/email/inbox";
@@ -227,6 +227,17 @@ export async function emailResponseContext(target: z.input<typeof respondTarget>
   return run(async () => {
     const user = await actionEditor();
     return respondContext(user, respondTarget.parse(target), respondMode.parse(mode));
+  });
+}
+
+const respondValuesInput = z.object({ target: respondTarget, address: z.email() });
+
+/** What a template's fields will say in a reply or forward to this address, for the dialog's chips: the CRM person with that address, or the fallbacks. */
+export async function emailResponseFieldValues(input: z.input<typeof respondValuesInput>): Promise<Result<MergeValues>> {
+  return run(async () => {
+    const user = await actionEditor();
+    const data = respondValuesInput.parse(input);
+    return respondFieldValues(user, data.target, data.address);
   });
 }
 

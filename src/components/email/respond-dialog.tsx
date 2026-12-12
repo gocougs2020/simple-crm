@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from "@heroicons/react/20/solid";
-import { emailResponseContext, listTemplates, sendEmailResponse } from "@/actions/email";
+import { emailResponseContext, emailResponseFieldValues, listTemplates, sendEmailResponse } from "@/actions/email";
 import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
 import type { RespondContext, RespondTarget } from "@/lib/email/respond";
-import { splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
+import type { MergeValues } from "@/lib/email/merge-tags";
+import { bareAddress, splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
 import { MergeTagMenu } from "./merge-tag-menu";
 import { TemplateMenu, type Template } from "./template-menu";
 
@@ -62,6 +63,29 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
       stale = true;
     };
   }, [target, mode]);
+
+  // Fields fill in for the first address on the To line: the chips show what they'll say for them.
+  const firstTo = splitAddresses(to)[0];
+  const address = firstTo ? bareAddress(firstTo) : null;
+  const [fieldValues, setFieldValues] = useState<{ address: string; values: MergeValues } | null>(null);
+  const values = fieldValues && fieldValues.address === address ? fieldValues.values : null;
+  useEffect(() => {
+    if (!context || !address || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
+    let stale = false;
+    // A moment after typing stops, so each letter of an address isn't a lookup.
+    const t = setTimeout(
+      () =>
+        emailResponseFieldValues({ target, address }).then(
+          (r) => !stale && r.ok && setFieldValues({ address, values: r.data }),
+          () => {},
+        ),
+      300,
+    );
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [context, address, target]);
 
   const count = splitAddresses(to).length + splitAddresses(cc).length;
   const send = () => {
@@ -120,6 +144,7 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
             minHeight={160}
             placeholder={mode === "forward" ? "Add a message (optional)" : "Write your reply"}
             fields="email"
+            fieldValues={values}
             actions={
               <>
                 <TemplateMenu
