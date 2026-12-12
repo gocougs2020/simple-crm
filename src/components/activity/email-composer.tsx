@@ -228,7 +228,7 @@ export function EmailComposer({
           minHeight={120}
           placeholder={toIds.length > 1 ? "Hi all," : `Hi {{first_name}},`}
           actions={<MergeTagMenu onInsert={insertTag} className="h-7" />}
-          dictation
+          fields="email"
         />
       </div>
       {viaMailbox && signature ? (

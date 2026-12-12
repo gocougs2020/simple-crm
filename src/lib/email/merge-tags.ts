@@ -42,12 +42,32 @@ export const campaignMergeTags = mergeTags.filter((t) => !t.startsWith("sender")
 /** Used when a tag has no fallback of its own. */
 const defaultFallbacks: Partial<Record<MergeTag, string>> = { first_name: "there", full_name: "there" };
 
+/** What a tag says when it has no value and no fallback of its own: "there" for names, otherwise nothing. */
+export const defaultFallback = (tag: string) => defaultFallbacks[tag as MergeTag] ?? "";
+
 export type MergeValues = Partial<Record<MergeTag, string | null>> & {
   /** Custom field values by key, already turned into text. */
   custom?: Record<string, string | null>;
 };
 
 const pattern = () => /\{\{\s*([a-z_]+|custom\.[a-z0-9_]+)\s*(?:\|([^{}|]*))?\}\}/gi;
+
+/** The tags in a piece of text that fill in when sent: known tags and custom fields, with where each starts and ends and its fallback, if any. */
+export function findMergeTags(text: string) {
+  const found: { start: number; end: number; tag: string; fallback: string | null }[] = [];
+  for (const m of text.matchAll(pattern())) {
+    const tag = m[1].toLowerCase();
+    if (!tag.startsWith("custom.") && !(mergeTags as readonly string[]).includes(tag)) continue;
+    found.push({ start: m.index, end: m.index + m[0].length, tag, fallback: m[2]?.trim() || null });
+  }
+  return found;
+}
+
+/** A tag as it's written in text: {{first_name}}, or {{first_name|there}} with a fallback. */
+export const mergeTagText = (tag: string, fallback?: string | null) => `{{${tag}${fallback ? `|${cleanFallback(fallback)}` : ""}}}`;
+
+/** A fallback can't hold the characters that end a tag. */
+export const cleanFallback = (s: string) => s.replace(/[{}|]/g, "").trim();
 
 /** The text a custom field value reads as in an email: lists joined with commas, checkboxes as Yes/No. */
 export function customValueText(v: unknown): string | null {

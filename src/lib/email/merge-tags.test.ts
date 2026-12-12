@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { customValueText, fillMergeTags, fillMergeTagsHtml, mergeValues } from "./merge-tags";
+import { sanitizeHtml } from "@/lib/safe-html";
+import { customValueText, fillMergeTags, fillMergeTagsHtml, findMergeTags, mergeTagText, mergeValues } from "./merge-tags";
 
 const values = mergeValues(
   { firstName: "Ana", lastName: "Ruiz", email: "ana@x.test", title: "CEO", organizationName: "Globex", clientName: "Globex renewal", ownerName: "Pat Owner", custom: { region: "West", tiers: ["Gold", "Plus"], vip: true, empty: null } },
@@ -32,5 +33,19 @@ describe("merge tags", () => {
     assert.equal(customValueText(false), "No");
     assert.equal(customValueText([]), null);
     assert.equal(customValueText(42), "42");
+  });
+  it("finds the tags that fill in, with their fallbacks, and leaves others alone", () => {
+    assert.deepEqual(findMergeTags("Hi {{First_Name| there }}, {{nope}} {{custom.region}}"), [
+      { start: 3, end: 25, tag: "first_name", fallback: "there" },
+      { start: 36, end: 53, tag: "custom.region", fallback: null },
+    ]);
+    assert.equal(mergeTagText("first_name", "th{e}re|"), "{{first_name|there}}");
+    assert.equal(mergeTagText("company", ""), "{{company}}");
+  });
+  it("fills field chips from the editor, custom fields included, after sanitizing", () => {
+    const html = sanitizeHtml('<p>Hi <span data-merge-tag="first_name">{{first_name|friend}}</span> in <span data-merge-tag="custom.region" onclick="x()">{{custom.region}}</span></p>');
+    assert.equal(html, '<p>Hi <span data-merge-tag="first_name">{{first_name|friend}}</span> in <span data-merge-tag="custom.region">{{custom.region}}</span></p>');
+    assert.equal(fillMergeTagsHtml(html, values), "<p>Hi Ana in West</p>");
+    assert.equal(fillMergeTagsHtml(html, mergeValues({})), "<p>Hi friend in </p>");
   });
 });

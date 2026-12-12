@@ -66,7 +66,7 @@ export function sanitizeHtml(input: string | null | undefined): string {
       out.push(href ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer nofollow">` : "<a>");
     } else if (name === "span") {
       // Merge tag chips from the editor keep their marker so they can be filled in at send time.
-      const tagAttr = /\bdata-merge-tag\s*=\s*"([a-z_]+)"/i.exec(m[3]);
+      const tagAttr = /\bdata-merge-tag\s*=\s*"([a-z_]+|custom\.[a-z0-9_]+)"/i.exec(m[3]);
       out.push(tagAttr ? `<span data-merge-tag="${tagAttr[1]}">` : "<span>");
     } else {
       out.push(`<${name}>`);

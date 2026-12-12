@@ -6,6 +6,7 @@ import { createContext, useContext, useImperativeHandle, useRef, type ReactNode,
 import { useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import type { MentionOption } from "./mention-menu";
+import type { FieldSet } from "./rich-text-fields";
 
 export type RichTextHandle = {
   clear: () => void;
@@ -28,9 +29,15 @@ export type RichTextProps = {
   className?: string;
   toolbar?: boolean;
   actions?: ReactNode;
+  /** A microphone at the right end of the toolbar. On wherever there's a toolbar, unless turned off here. */
   dictation?: boolean;
   /** Teammates "@" offers (useMentionOptions), for text that notifies whoever it mentions: notes and replies. */
   mentions?: MentionOption[];
+  /**
+   * The text is an email: merge fields ({{first_name}}) show as chips that take a fallback, and "/" offers
+   * them. "campaign" leaves out the sender's fields, since a campaign has no one sender.
+   */
+  fields?: FieldSet;
   /** Shown inside the box under the text, like the files that go with it. */
   footer?: ReactNode;
 };
@@ -72,7 +79,7 @@ const Editor = dynamic(() => import("./rich-text-editor").then((m) => m.RichText
   ssr: false,
   loading: function Loading() {
     const p = useContext(Pending);
-    const speak = useDictationOn() && !!p.dictation;
+    const speak = useDictationOn() && (p.dictation ?? p.toolbar ?? true);
     return (
       <RichTextFrame
         className={p.className}
@@ -91,11 +98,14 @@ const Editor = dynamic(() => import("./rich-text-editor").then((m) => m.RichText
 });
 
 /**
- * The rich-text box used for notes, call summaries and email bodies. Small on
- * purpose: bold, italic, lists and links. ⌘/Ctrl+Enter submits.
+ * The rich-text box used for notes, call summaries and email bodies: what an
+ * email can carry and nothing more. Headings, lists, quotes, dividers, bold to
+ * strikethrough and links, from the toolbar, a menu under selected text, or "/"
+ * at the start of a line. ⌘/Ctrl+Enter submits.
  *
  * The toolbar sits above the text; `actions` (like "Insert field") sit at
- * its right end, and `footer` sits under the text inside the box. `dictation` adds a microphone there: what's said is
+ * its right end, and `footer` sits under the text inside the box. The
+ * microphone (`dictation`, on with the toolbar) is pinned last on the right: what's said is
  * transcribed and goes in at the cursor, or at the end if nobody has placed
  * one in the text yet.
  *
@@ -162,10 +172,11 @@ export function RichTextFrame({
   return (
     <div className={clsx("relative rounded-md border border-line bg-surface shadow-sm transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring", className)}>
       {toolbar || actions || dictation ? (
-        <div className="flex min-h-[33px] flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-1.5 py-1">
-          {toolbar ? (tools ?? <div className="h-6" />) : null}
+        // The formatting tools wrap in their own space, so the actions and the microphone stay pinned at the top right.
+        <div className="flex min-h-[37px] items-start gap-2 border-b border-line px-1.5 py-1">
+          {toolbar ? <div className="min-w-0 flex-1">{tools ?? <div className="h-7" />}</div> : null}
           {actions || dictation ? (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
               {actions}
               {dictation}
             </div>
