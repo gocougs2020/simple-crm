@@ -6,6 +6,7 @@ import { createContext, useContext, useImperativeHandle, useRef, type ReactNode,
 import { useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import type { MentionOption } from "./mention-menu";
+import type { MergeValues } from "@/lib/email/merge-tags";
 import type { FieldSet } from "./rich-text-fields";
 
 export type RichTextHandle = {
@@ -38,6 +39,8 @@ export type RichTextProps = {
    * them. "campaign" leaves out the sender's fields, since a campaign has no one sender.
    */
   fields?: FieldSet;
+  /** With `fields`: what they say for the person the email is to, shown in the chips in place of the fields' names. */
+  fieldValues?: MergeValues | null;
   /** Shown inside the box under the text, like the files that go with it. */
   footer?: ReactNode;
 };

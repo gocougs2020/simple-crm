@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sanitizeHtml } from "@/lib/safe-html";
-import { customValueText, fillMergeTags, fillMergeTagsHtml, findMergeTags, isMergeTag, mergeTagText, mergeValues } from "./merge-tags";
+import { customValueText, fillMergeTags, fillMergeTagsHtml, findMergeTags, isMergeTag, mergeFieldLabel, mergeTagText, mergeValue, mergeValues } from "./merge-tags";
 
 const values = mergeValues(
   { firstName: "Ana", lastName: "Ruiz", email: "ana@x.test", title: "CEO", organizationName: "Globex", clientName: "Globex renewal", ownerName: "Pat Owner", custom: { region: "West", tiers: ["Gold", "Plus"], vip: true, empty: null } },
@@ -21,6 +21,21 @@ describe("merge tags", () => {
     assert.equal(fillMergeTags("Hi {{first_name}}", blank), "Hi there");
     assert.equal(fillMergeTags("Hi {{first_name|friend}}", blank), "Hi friend");
     assert.equal(fillMergeTags("{{custom.empty|n/a}} {{custom.missing|none}}", values), "n/a none");
+  });
+  it("reads one field's own value, before any fallback, for the composer's chips", () => {
+    assert.equal(mergeValue(values, "first_name"), "Ana");
+    assert.equal(mergeValue(values, "custom.tiers"), "Gold, Plus");
+    assert.equal(mergeValue(mergeValues({ firstName: "  " }), "first_name"), null);
+    assert.equal(mergeValue(values, "custom.empty"), null);
+    assert.equal(mergeValue(values, "custom.__proto__"), null);
+    assert.equal(mergeValue(values, "nope"), null);
+  });
+  it("names fields the way teammates read them", () => {
+    const custom = [{ key: "region", label: "Sales region" }];
+    assert.equal(mergeFieldLabel("first_name", custom), "First name");
+    assert.equal(mergeFieldLabel("custom.region", custom), "Sales region");
+    assert.equal(mergeFieldLabel("custom.old_field", custom), "old field");
+    assert.equal(mergeFieldLabel("constructor", custom), "constructor");
   });
   it("leaves unknown tags alone, so campaigns can fill {{unsubscribe_url}} later", () => {
     assert.equal(fillMergeTags("{{unsubscribe_url}} {{nope}}", values), "{{unsubscribe_url}} {{nope}}");

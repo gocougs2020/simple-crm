@@ -33,6 +33,12 @@ export const mergeTagLabels: Record<MergeTag, string> = {
   sender_first_name: "Your first name",
 };
 
+/** A field's name as a teammate reads it: "First name", or a custom field's label (from the person's custom fields). */
+export function mergeFieldLabel(tag: string, custom: { key: string; label: string }[]) {
+  if (tag.startsWith("custom.")) return custom.find((f) => f.key === tag.slice(7))?.label ?? tag.slice(7).replace(/_/g, " ");
+  return Object.hasOwn(mergeTagLabels, tag) ? mergeTagLabels[tag as MergeTag] : tag;
+}
+
 /**
  * Tags that mean something in a campaign. Campaigns have no single sender,
  * and a client name is only there when the audience filters by client.
@@ -119,13 +125,19 @@ export function mergeValues(p: MergeSource, sender?: { name: string }): MergeVal
 export function fillMergeTags(text: string, values: MergeValues, escape: (s: string) => string = (s) => s) {
   return text.replace(pattern(), (match, raw: string, fallback?: string) => {
     const name = raw.toLowerCase();
-    let v: string | null | undefined;
-    if (name.startsWith("custom.")) v = values.custom && Object.hasOwn(values.custom, name.slice(7)) ? values.custom[name.slice(7)] : null;
-    else if ((mergeTags as readonly string[]).includes(name)) v = values[name as MergeTag];
-    else return match;
-    v = v?.trim();
-    return v ? escape(v) : (fallback ?? defaultFallbacks[name as MergeTag] ?? "");
+    if (!name.startsWith("custom.") && !(mergeTags as readonly string[]).includes(name)) return match;
+    const v = mergeValue(values, name);
+    return v ? escape(v) : (fallback ?? defaultFallback(name));
   });
+}
+
+/** A field's own value for one person, before any fallback: null when it's empty or isn't a field. */
+export function mergeValue(values: MergeValues, tag: string): string | null {
+  const name = tag.toLowerCase();
+  let v: string | null | undefined;
+  if (name.startsWith("custom.")) v = values.custom && Object.hasOwn(values.custom, name.slice(7)) ? values.custom[name.slice(7)] : null;
+  else if ((mergeTags as readonly string[]).includes(name)) v = values[name as MergeTag];
+  return v?.trim() || null;
 }
 
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

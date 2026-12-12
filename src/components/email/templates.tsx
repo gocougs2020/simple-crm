@@ -19,6 +19,7 @@ import { AttachmentPicker } from "./attachment-picker";
 import { MergeTagMenu } from "./merge-tag-menu";
 import { htmlToText } from "@/lib/safe-html";
 import { EmailTabs } from "./email-tabs";
+import { FieldText } from "./field-text";
 
 export type TemplateRow = { id: string; name: string; subject: string; body: string; attachments: EmailAttachment[]; shared: boolean; createdBy: string | null };
 
@@ -93,8 +94,10 @@ function TemplateCards({ rows, base }: { rows: TemplateRow[]; base: Base }) {
               <p className="font-medium text-primary">{t.name}</p>
               <StatusBadge>{t.shared ? "Shared with the team" : "Only you"}</StatusBadge>
             </div>
-            <p className="mt-0.5 truncate text-[13px] text-secondary">{t.subject || "No subject"}</p>
-            <p className="mt-2 line-clamp-2 text-[12.5px] text-muted">{htmlToText(t.body)}</p>
+            <p className="mt-0.5 truncate text-[13px] text-secondary">{t.subject ? <FieldText text={t.subject} /> : "No subject"}</p>
+            <p className="mt-2 line-clamp-2 text-[12.5px] text-muted">
+              <FieldText text={htmlToText(t.body)} />
+            </p>
             <p className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
               By {member(t.createdBy)?.name ?? "a former teammate"}
               {t.attachments.length ? (

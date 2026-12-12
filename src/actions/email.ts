@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { run, type Result } from "@/lib/action";
-import { ActionError, actionEditor, actionUser, isAdmin } from "@/lib/auth";
+import { ActionError, actionCan, actionEditor, actionUser, isAdmin } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
 import { touch, touchPeople } from "@/lib/crm/events";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/crm/schemas";
@@ -16,7 +16,8 @@ import { respondContext, sendResponse, type RespondContext } from "@/lib/email/r
 import { fromAs, getResend, sendEmail } from "@/lib/email";
 import { loadAttachments, resolveAttachments } from "@/lib/email/attachments";
 import { assertInboxInScope, InboxError } from "@/lib/email/inbox";
-import { fillMergeTags, fillMergeTagsHtml, mergeValues } from "@/lib/email/merge-tags";
+import { fillMergeTags, fillMergeTagsHtml, type MergeValues } from "@/lib/email/merge-tags";
+import { recordMergeValues } from "@/lib/email/record-merge";
 import { outlookSignature, workspaceSignature } from "@/lib/email/signature";
 import { microsoftConfigured } from "@/lib/microsoft/config";
 import { accountOf, GraphError } from "@/lib/microsoft/graph";
@@ -25,7 +26,7 @@ import { htmlToText, sanitizeHtml } from "@/lib/safe-html";
 import DirectEmail from "@/emails/direct";
 import { plainEmailHtml } from "@/emails/plain";
 
-const { people, organizations, activities, outboundEmails, emailTemplates } = schema;
+const { people, activities, outboundEmails, emailTemplates } = schema;
 
 const sendInput = z.object({
   /** The first person on the To line. Merge tags fill in for them. */
@@ -84,12 +85,7 @@ export async function sendRecordEmail(input: z.input<typeof sendInput>): Promise
       });
     }
     const db = await getDb();
-    const [row] = await db
-      .select({ person: people, organizationName: organizations.name, ownerName: schema.users.name })
-      .from(people)
-      .leftJoin(organizations, eq(organizations.id, people.organizationId))
-      .leftJoin(schema.users, eq(schema.users.id, people.ownerId))
-      .where(eq(people.id, data.personId));
+    const row = await recordMergeValues(data.personId, data.clientId, user);
     if (!row) throw new ActionError("This person was deleted.");
     if (!row.person.email) throw new ActionError("Add an email address to this person first.");
     // Everyone else on the To and Cc lines.
@@ -109,17 +105,14 @@ export async function sendRecordEmail(input: z.input<typeof sendInput>): Promise
       throw new ActionError(`An email can go to ${MAX_EMAIL_RECIPIENTS} addresses at most, counting To and Cc. This one has ${plan.total}: take ${plan.total - MAX_EMAIL_RECIPIENTS} off and send again.`);
     }
     const cc = plan.cc.length ? plan.cc : undefined;
-    let client: { name: string; organizationId: string | null } | undefined;
-    if (data.clientId) {
-      [client] = await db.select({ name: schema.clients.name, organizationId: schema.clients.organizationId }).from(schema.clients).where(eq(schema.clients.id, data.clientId));
-      if (!client) throw new ActionError("This client was deleted.");
-    }
+    const client = row.client ?? undefined;
+    if (row.client === null) throw new ActionError("This client was deleted.");
     const attachments = await resolveAttachments(data.attachmentIds ?? []);
     const files = await loadAttachments(attachments);
     // From their own mailbox, replies come back to it unless they name another address.
     const replyTo = data.inboxId ? null : mailbox ? data.replyTo || null : data.replyTo || user.email;
 
-    const values = mergeValues({ ...row.person, organizationName: row.organizationName, ownerName: row.ownerName, clientName: client?.name }, user);
+    const { values } = row;
     const subject = fillMergeTags(data.subject, values);
     const html = fillMergeTagsHtml(sanitizeHtml(data.body), values);
     if (!htmlToText(html)) throw new ActionError("Write the email first.");
@@ -204,6 +197,23 @@ export async function sendRecordEmail(input: z.input<typeof sendInput>): Promise
     }
     refresh();
     return { activityId: activity.id };
+  });
+}
+
+const previewInput = z.object({ personId: z.uuid(), clientId: z.uuid().nullable().optional() });
+
+/**
+ * What the merge fields in an email from a record will say for the person it's
+ * to: the composer shows these in the fields' chips, and fills a template's
+ * subject with them, so the teammate sees the email as it will go out.
+ */
+export async function recordEmailFieldValues(input: z.input<typeof previewInput>): Promise<Result<MergeValues>> {
+  return run(async () => {
+    const user = await actionCan("records:read");
+    const data = previewInput.parse(input);
+    const row = await recordMergeValues(data.personId, data.clientId, user);
+    if (!row) throw new ActionError("This person was deleted.");
+    return row.values;
   });
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { PlusIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { myEmailSignature } from "@/actions/accounts";
-import { listTemplates, sendRecordEmail } from "@/actions/email";
+import { listTemplates, recordEmailFieldValues, sendRecordEmail } from "@/actions/email";
 import { listSendingInboxes } from "@/actions/inbox";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Kbd, Select } from "@/components/ui/field";
@@ -16,6 +16,7 @@ import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import type { EmailAttachment } from "@/db/schema";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
+import { fillMergeTags, type MergeValues } from "@/lib/email/merge-tags";
 import { splitAddresses } from "@/lib/email/respond-rules";
 import type { Links } from "./composer";
 import { PeopleChips, type Contact } from "./people-picker";
@@ -87,6 +88,10 @@ export function EmailComposer({
   const [signature, setSignature] = useState<Signature | undefined>(undefined);
   const [withSignature, setWithSignature] = useState(false);
   const hasMailbox = !!comms.mailbox;
+  /** What the fields say for the first person on the To line, who they fill in for: the chips show it. */
+  const [fieldValues, setFieldValues] = useState<{ personId: string; values: MergeValues } | null>(null);
+  const firstId = first?.personId ?? null;
+  const values = fieldValues && fieldValues.personId === firstId ? fieldValues.values : null;
 
   useEffect(() => {
     listTemplates().then(setTemplates, () => setTemplates([]));
@@ -107,6 +112,18 @@ export function EmailComposer({
       () => setInboxes([]),
     );
   }, [hasMailbox]);
+
+  useEffect(() => {
+    if (!firstId) return;
+    let live = true;
+    recordEmailFieldValues({ personId: firstId, clientId: links.clientId ?? null }).then(
+      (r) => live && r.ok && setFieldValues({ personId: firstId, values: r.data }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [firstId, links.clientId]);
 
   const insertTag = (tag: string) => {
     const text = `{{${tag}}}`;
@@ -193,7 +210,8 @@ export function EmailComposer({
           templates={templates}
           className="h-7 shrink-0"
           onPick={(t) => {
-            setSubject(t.subject);
+            // Filled in for whoever it's to, so the subject reads as it will be sent; until that's known, the fields fill in when it's sent.
+            setSubject(values ? fillMergeTags(t.subject, values) : t.subject);
             setBody(t.body);
             editor.current?.setContent(t.body);
             // The template's files come along; anything already attached stays.
@@ -229,6 +247,7 @@ export function EmailComposer({
           placeholder={toIds.length > 1 ? "Hi all," : `Hi {{first_name}},`}
           actions={<MergeTagMenu onInsert={insertTag} className="h-7" />}
           fields="email"
+          fieldValues={values}
         />
       </div>
       {viaMailbox && signature ? (
