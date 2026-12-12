@@ -301,14 +301,51 @@
     border-radius: 4px;
     box-shadow: 0 0 0 2px var(--mention-surface);
   }
-  & span[data-merge-tag] {
-    background: var(--accent-soft);
-    border: 1px solid var(--border);
+  & h2:first-child,
+  & h3:first-child {
+    margin-top: 0;
+  }
+  & hr {
+    border: none;
+    border-top: 1px solid var(--border-strong);
+    margin: 0.75em 0;
+  }
+  & hr.ProseMirror-selectednode {
+    border-top-color: var(--ring);
+  }
+  & span[data-merge-tag],
+  & .merge-chip {
+    background: var(--info-surface);
+    border: 1px solid var(--info-border);
     border-radius: 4px;
-    padding: 0 4px;
+    padding: 0 5px;
     font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
-    color: var(--text-primary);
+    color: var(--info);
+  }
+  /* A merge field in the editor (src/components/ui/rich-text-fields.tsx): click it to set a fallback. */
+  & .merge-field {
+    display: inline;
+  }
+  & .merge-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    margin: 0 1px;
+    cursor: pointer;
+    vertical-align: baseline;
+  }
+  & .merge-chip:hover {
+    border-color: var(--info);
+  }
+  & .merge-chip.is-selected {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  & .merge-chip-fallback {
+    font-weight: 400;
+    color: var(--text-muted);
   }
 }
 

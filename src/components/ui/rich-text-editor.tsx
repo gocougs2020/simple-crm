@@ -1,20 +1,23 @@
 "use client";
 
-import clsx from "clsx";
 import { Extension } from "@tiptap/core";
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Plugin, PluginKey, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { BoldIcon, ItalicIcon, LinkIcon, ListBulletIcon, NumberedListIcon } from "@heroicons/react/20/solid";
-import { useDictationOn } from "@/components/app-context";
+import { LinkIcon, ListBulletIcon, MinusIcon, NumberedListIcon } from "@heroicons/react/20/solid";
+import { useApp, useDictationOn } from "@/components/app-context";
 import { Dictation } from "@/components/dictation/dictation";
 import { findMentions, matchMentions } from "@/lib/crm/mentions";
 import { mentionQuery } from "@/lib/chat/format";
+import { Popover, PopoverAnchor, PopoverContent } from "./menu";
 import { MentionMenu, type MentionOption } from "./mention-menu";
 import { RichTextFrame, type RichTextHandle, type RichTextProps } from "./rich-text";
+import { fieldOptions, MergeField } from "./rich-text-fields";
+import { applyLink, BlockStylePicker, LinkForm, LinkMenu, MarkTools, QuoteIcon, removeLink, SelectionMenu, Tool, ToolDivider } from "./rich-text-menus";
+import { matchSlash, SlashMenu, slashItems, slashQuery } from "./rich-text-slash";
 
 /** Who the highlighter shades: sent to it in a transaction, since the plugin is set up once. */
 const mentionPeople = new PluginKey<readonly MentionOption[]>("mentionPeople");
@@ -52,13 +55,21 @@ const MentionHighlight = Extension.create({
   ],
 });
 
-/** The "@name" being typed at the cursor: what it says, where it starts and ends in the document, and where to show the list. */
-type Typing = { query: string; from: number; to: number; top: number; left: number };
+/** A list being typed at the cursor: "@name" for a teammate or "/style" for a block. What it says, where it starts and ends in the document, and where to show the list. */
+type Typing = { kind: "mention" | "slash"; query: string; from: number; to: number; top: number; left: number };
+
+/** Mentions and "/" lists, wide as they are, so they stay inside the box. */
+const MENU_WIDTH = 256;
 
 /**
  * The editor itself: Tiptap and ProseMirror. Loaded on demand through
  * `RichText` (./rich-text.tsx), so pages that never show a text box don't
- * download it. Bold, italic, lists and links; ⌘/Ctrl+Enter submits.
+ * download it.
+ *
+ * Paragraph styles (headings, lists, quotes), bold to strikethrough and links
+ * from the toolbar; the same in a menu under selected text; "/" at the start of
+ * a line for styles, a divider and, in an email, fields; and a menu under a link
+ * the cursor is in to open, change or remove it. ⌘/Ctrl+Enter submits.
  */
 export function RichTextEditor({
   value,
@@ -71,8 +82,9 @@ export function RichTextEditor({
   className,
   toolbar = true,
   actions,
-  dictation,
+  dictation = toolbar,
   mentions,
+  fields,
   footer,
 }: RichTextProps) {
   /** Whether the teammate has put the cursor somewhere in the text (clicked, tabbed in, or typed). */
@@ -80,44 +92,57 @@ export function RichTextEditor({
   const frame = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
   const [active, setActive] = useState(0);
-  /** The "@" the teammate closed the list on with Escape: it stays closed until they type another. */
+  /** Where the list was closed with Escape: it stays closed until another "@" or "/" is typed. */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const lastTyped = useRef<string | null>(null);
   // Off on the deployment: no microphone, and no empty toolbar row kept for one.
   const speak = useDictationOn() && !!dictation;
-  const people = useMemo(() => (typing && mentions ? matchMentions(mentions, typing.query) : []), [typing, mentions]);
-  const open = !!typing && people.length > 0 && dismissed !== typing.from;
+  const { customFields } = useApp();
+  const fieldList = useMemo(() => (fields ? fieldOptions(fields, customFields.filter((f) => f.entityType === "person")) : null), [fields, customFields]);
+  // "/" goes with the toolbar: a box without one (a comment, a reply) stays plain.
+  const slash = useMemo(() => (toolbar ? slashItems(fieldList) : []), [toolbar, fieldList]);
+  const people = useMemo(() => (typing?.kind === "mention" && mentions ? matchMentions(mentions, typing.query) : []), [typing, mentions]);
+  const commands = useMemo(() => (typing?.kind === "slash" ? matchSlash(slash, typing.query) : []), [typing, slash]);
+  const count = typing?.kind === "mention" ? people.length : commands.length;
+  const open = !!typing && count > 0 && dismissed !== typing.from;
 
-  /** Finds an "@name" right before the cursor, in the paragraph it's in. */
+  // The editor's handlers are set up once, so they read what can change through this.
+  const live = useRef({ mentions, slash });
+  useEffect(() => {
+    live.current = { mentions, slash };
+  });
+
+  /** Finds an "@name" or "/style" right before the cursor, in the paragraph it's in. */
   const detect = (ed: Editor) => {
     const { selection } = ed.state;
     const { $from } = selection;
-    if (!mentions?.length || !selection.empty || !$from.parent.isTextblock) {
+    const reset = () => {
+      // The "@" or "/" closed with Escape is gone (deleted, picked past, or the note was sent): the next one opens the list again.
       setDismissed(null);
-      return setTyping(null);
-    }
-    // Line breaks and other inline nodes count as one character each, so offsets match the document.
+      setTyping(null);
+    };
+    if (!selection.empty || !$from.parent.isTextblock || $from.parent.type.spec.code) return reset();
+    // Line breaks and other inline nodes (field chips) count as one character each, so offsets match the document.
     const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "\n");
-    const q = mentionQuery(before, before.length);
-    if (!q) {
-      // The "@" closed with Escape is gone (deleted, picked past, or the note was sent): the next "@" opens the list again.
-      setDismissed(null);
-      return setTyping(null);
-    }
+    const { mentions: who, slash: blocks } = live.current;
+    const m = who?.length ? mentionQuery(before, before.length) : null;
+    const s = !m && blocks.length ? slashQuery(before) : null;
+    const q = m ? { kind: "mention" as const, ...m } : s ? { kind: "slash" as const, ...s } : null;
+    if (!q) return reset();
     const from = $from.start() + q.start;
     const at = ed.view.coordsAtPos(from);
     const box = frame.current?.getBoundingClientRect();
     const top = box ? at.bottom - box.top + 4 : 0;
-    const left = box ? Math.max(0, Math.min(at.left - box.left, box.width - 256)) : 0;
-    // A new "@" or more letters start the list from the top again.
-    const key = `${from}:${q.query}`;
+    const left = box ? Math.max(0, Math.min(at.left - box.left, box.width - MENU_WIDTH)) : 0;
+    // A new "@" or "/", or more letters, start the list from the top again.
+    const key = `${q.kind}:${from}:${q.query}`;
     if (lastTyped.current !== key) setActive(0);
     lastTyped.current = key;
-    setTyping({ query: q.query, from, to: selection.from, top, left });
+    setTyping({ kind: q.kind, query: q.query, from, to: selection.from, top, left });
   };
 
-  // ProseMirror's key handler is set once, so it reads the list through this.
-  const menu = useRef<{ open: boolean; people: MentionOption[]; active: number; pick: (m: MentionOption) => void; typing: Typing | null }>({ open: false, people: [], active: 0, pick: () => {}, typing: null });
+  // ProseMirror's key handler is set once, so it reads the open list through this.
+  const menu = useRef<{ open: boolean; count: number; active: number; pick: (i: number) => void; typing: Typing | null }>({ open: false, count: 0, active: 0, pick: () => {}, typing: null });
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -128,6 +153,7 @@ export function RichTextEditor({
       }),
       Placeholder.configure({ placeholder: placeholder ?? "Write something…" }),
       MentionHighlight,
+      ...(fields ? [MergeField] : []),
     ],
     content: value ?? "",
     autofocus: autoFocus ? "end" : false,
@@ -135,15 +161,15 @@ export function RichTextEditor({
       attributes: { class: "prose-crm px-3 py-2.5 focus:outline-none", style: `min-height:${minHeight}px` },
       handleKeyDown: (_view, e) => {
         const m = menu.current;
-        if (m.open) {
+        if (m.open && m.count) {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => (a + (e.key === "ArrowDown" ? 1 : m.people.length - 1)) % m.people.length);
+            setActive((a) => (a + (e.key === "ArrowDown" ? 1 : m.count - 1)) % m.count);
             return true;
           }
           if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === "Tab") {
             e.preventDefault();
-            m.pick(m.people[m.active] ?? m.people[0]);
+            m.pick(m.active < m.count ? m.active : 0);
             return true;
           }
           if (e.key === "Escape") {
@@ -171,13 +197,17 @@ export function RichTextEditor({
     onBlur: () => setTyping(null),
   });
 
-  const pick = (m: MentionOption) => {
+  const pick = (i: number) => {
     if (!editor || !typing) return;
-    editor.chain().focus().insertContentAt({ from: typing.from, to: typing.to }, { type: "text", text: `${m.insert} ` }).run();
+    const range = { from: typing.from, to: typing.to };
+    if (typing.kind === "mention") {
+      const who = people[i];
+      if (who) editor.chain().focus().insertContentAt(range, { type: "text", text: `${who.insert} ` }).run();
+    } else commands[i]?.run(editor, range);
     setTyping(null);
   };
   useEffect(() => {
-    menu.current = { open, people, active, pick, typing };
+    menu.current = { open, count, active, pick, typing };
   });
   // Shade the mentions again once the team is known (or changes).
   useEffect(() => {
@@ -239,54 +269,82 @@ export function RichTextEditor({
       footer={footer}
     >
       {editor ? <EditorContent editor={editor} /> : null}
+      {editor ? <SelectionMenu editor={editor} /> : null}
+      {editor ? <LinkMenu editor={editor} /> : null}
       <div ref={frame} className="pointer-events-none absolute inset-0" aria-hidden />
-      {open && typing ? <MentionMenu people={people} active={active} onPick={pick} onHover={setActive} style={{ top: typing.top, left: typing.left }} /> : null}
+      {open && typing?.kind === "mention" ? <MentionMenu people={people} active={active} onPick={(m) => pick(people.indexOf(m))} onHover={setActive} style={{ top: typing.top, left: typing.left }} /> : null}
+      {open && typing?.kind === "slash" ? <SlashMenu items={commands} active={active} onPick={pick} onHover={setActive} style={{ top: typing.top, left: typing.left }} /> : null}
     </RichTextFrame>
   );
 }
 
+/** The row above the text: paragraph style, bold to strikethrough, lists and quote, link and divider. */
 function Toolbar({ editor }: { editor: Editor }) {
-  const btn = (active: boolean) => clsx("rounded p-1 transition-colors", active ? "bg-sunken text-primary" : "text-faint hover:bg-sunken hover:text-secondary");
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bullets: e.isActive("bulletList"),
+      numbers: e.isActive("orderedList"),
+      quote: e.isActive("blockquote"),
+      link: e.isActive("link"),
+      href: (e.getAttributes("link").href as string | undefined) ?? "",
+    }),
+  });
+  const [linking, setLinking] = useState(false);
   return (
-    <div className="flex items-center gap-0.5">
-      <button type="button" className={btn(editor.isActive("bold"))} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold" aria-pressed={editor.isActive("bold")}>
-        <BoldIcon className="size-4" />
-      </button>
-      <button type="button" className={btn(editor.isActive("italic"))} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic" aria-pressed={editor.isActive("italic")}>
-        <ItalicIcon className="size-4" />
-      </button>
-      <button type="button" className={btn(editor.isActive("bulletList"))} onClick={() => editor.chain().focus().toggleBulletList().run()} aria-label="Bulleted list">
+    <div className="flex flex-wrap items-center gap-0.5">
+      <BlockStylePicker editor={editor} />
+      <ToolDivider />
+      <MarkTools editor={editor} />
+      <ToolDivider />
+      <Tool label="Bulleted list" active={s.bullets} onClick={() => editor.chain().focus().toggleBulletList().run()}>
         <ListBulletIcon className="size-4" />
-      </button>
-      <button type="button" className={btn(editor.isActive("orderedList"))} onClick={() => editor.chain().focus().toggleOrderedList().run()} aria-label="Numbered list">
+      </Tool>
+      <Tool label="Numbered list" active={s.numbers} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
         <NumberedListIcon className="size-4" />
-      </button>
-      <button
-        type="button"
-        className={btn(editor.isActive("link"))}
-        onClick={() => {
-          if (editor.isActive("link")) return editor.chain().focus().unsetLink().run();
-          const typed = window.prompt("Link to")?.trim();
-          if (!typed) return;
-          // "github.com/acme" means the website, not a page of this app.
-          const href = /^([a-z][\w+.-]*:|\/|#)/i.test(typed) ? typed : `https://${typed}`;
-          // With no text selected, the address goes in as the link's text.
-          if (editor.state.selection.empty) {
-            editor
-              .chain()
-              .focus()
-              .insertContent([
-                { type: "text", text: href.replace(/^https?:\/\/(www\.)?/, ""), marks: [{ type: "link", attrs: { href } }] },
-                { type: "text", text: " " },
-              ])
-              .run();
-          } else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
-        }}
-        aria-label={editor.isActive("link") ? "Remove link" : "Add link"}
-        title={editor.isActive("link") ? "Remove link" : "Add link"}
-      >
-        <LinkIcon className="size-4" />
-      </button>
+      </Tool>
+      <Tool label="Quote" active={s.quote} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
+        <QuoteIcon className="size-4" />
+      </Tool>
+      <ToolDivider />
+      <Popover open={linking} onOpenChange={setLinking}>
+        <PopoverAnchor asChild>
+          <span className="inline-flex">
+            <Tool label={s.link ? "Change link" : "Add link"} active={s.link || linking} onClick={() => setLinking(true)}>
+              <LinkIcon className="size-4" />
+            </Tool>
+          </span>
+        </PopoverAnchor>
+        <PopoverContent
+          className="p-1.5"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            editor.commands.focus();
+          }}
+        >
+          <LinkForm
+            key={s.href}
+            id="rich-text-toolbar-link"
+            initial={s.href}
+            onSubmit={(typed) => {
+              setLinking(false);
+              applyLink(editor, typed);
+            }}
+            onCancel={() => setLinking(false)}
+            onRemove={
+              s.link
+                ? () => {
+                    setLinking(false);
+                    removeLink(editor);
+                  }
+                : undefined
+            }
+          />
+        </PopoverContent>
+      </Popover>
+      <Tool label="Divider" onClick={() => editor.chain().focus().setHorizontalRule().run()}>
+        <MinusIcon className="size-4" />
+      </Tool>
     </div>
   );
 }

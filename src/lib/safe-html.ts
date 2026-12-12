@@ -1,3 +1,5 @@
+import { isMergeTag } from "@/lib/email/merge-tags";
+
 /**
  * Allow-list sanitizer for rich text written in the CRM (notes, call
  * summaries, email bodies). Everything is rebuilt from scratch: only the tags
@@ -66,8 +68,10 @@ export function sanitizeHtml(input: string | null | undefined): string {
       out.push(href ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer nofollow">` : "<a>");
     } else if (name === "span") {
       // Merge tag chips from the editor keep their marker so they can be filled in at send time.
-      const tagAttr = /\bdata-merge-tag\s*=\s*"([a-z_]+)"/i.exec(m[3]);
-      out.push(tagAttr ? `<span data-merge-tag="${tagAttr[1]}">` : "<span>");
+      // Only fields that exist keep the marker: the editor turns it into a chip, and a made-up name has nothing to show.
+      const tagAttr = /\bdata-merge-tag\s*=\s*"([^"]*)"/i.exec(m[3]);
+      const name = tagAttr?.[1].toLowerCase();
+      out.push(name && isMergeTag(name) ? `<span data-merge-tag="${name}">` : "<span>");
     } else {
       out.push(`<${name}>`);
     }

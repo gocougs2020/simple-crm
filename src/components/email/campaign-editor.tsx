@@ -262,10 +262,10 @@ export function CampaignEditor({
             {readOnly ? (
               <div className="prose-crm rounded-md border border-line px-3 py-2.5" dangerouslySetInnerHTML={{ __html: body }} />
             ) : (
-              <RichText handle={editor} value={body} onChange={setBody} minHeight={260} placeholder="Write your email" />
+              <RichText handle={editor} value={body} onChange={setBody} minHeight={260} placeholder="Write your email. Type / for headings, lists and fields." fields="campaign" />
             )}
             <p className="mt-1.5 text-fine">
-              Use <code className="font-mono">{"{{first_name|there}}"}</code> to say “there” when someone has no first name. The logo, footer, address and unsubscribe link come from your brand kit.
+              Click a field to choose what it says when someone has no value, like “there” for a missing first name. The logo, footer, address and unsubscribe link come from your brand kit.
             </p>
           </section>
 

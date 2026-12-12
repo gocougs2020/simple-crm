@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { ChevronLeftIcon, PaperClipIcon, PlusIcon } from "@heroicons/react/20/solid";
 import { DocumentDuplicateIcon } from "@heroicons/react/24/outline";
 import { deleteTemplate, saveTemplate } from "@/actions/email";
@@ -123,6 +123,23 @@ export function TemplateEditor({ template, base = "/email/templates" }: { templa
   const [uploading, setUploading] = useState(false);
   const [pending, start] = useTransition();
   const canEdit = !template || template.createdBy === viewer.id || isAdmin;
+  // Next.js keeps a page it leaves, hidden and with its state, for when it's opened again. Leaving puts the form back
+  // to the template as saved, or blank for a new one, so "New template" never opens with the last one written on it.
+  const saved = useRef(template);
+  useLayoutEffect(() => {
+    saved.current = template;
+  });
+  useLayoutEffect(
+    () => () => {
+      const t = saved.current;
+      setName(t?.name ?? "");
+      setSubject(t?.subject ?? "");
+      setBody(t?.body ?? "");
+      setShared(t?.shared ?? true);
+      setAttachments(t?.attachments ?? []);
+    },
+    [],
+  );
   const save = () =>
     start(async () => {
       const r = await saveTemplate(template?.id ?? null, { name, subject, body, shared, attachmentIds: attachments.map((a) => a.fileId) });
@@ -143,14 +160,18 @@ export function TemplateEditor({ template, base = "/email/templates" }: { templa
         </Field>
         <Field label="Subject">{(p) => <Input {...p} value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!canEdit} />}</Field>
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-label">Message</span>
-            <MergeTagMenu onInsert={(t) => editor.current?.insert(`{{${t}}}`)} disabled={!canEdit} />
-          </div>
-          <RichText handle={editor} value={body} onChange={setBody} minHeight={220} placeholder="Hi {{first_name}}," onSubmit={save} />
-          <p className="mt-1.5 text-fine">
-            Add a fallback for when a field is empty: <code className="font-mono">{"{{first_name|there}}"}</code>.
-          </p>
+          <p className="mb-1.5 text-label">Message</p>
+          <RichText
+            handle={editor}
+            value={body}
+            onChange={setBody}
+            minHeight={220}
+            placeholder="Hi there. Type / for headings, lists and fields."
+            onSubmit={save}
+            fields="email"
+            actions={<MergeTagMenu onInsert={(t) => editor.current?.insert(`{{${t}}}`)} disabled={!canEdit} className="h-7" />}
+          />
+          <p className="mt-1.5 text-fine">Fields fill in for whoever the email goes to. Click one to choose what it says when that person has no value, like “there” for a missing first name.</p>
         </div>
         <div>
           <p className="mb-1.5 text-label">Attachments</p>

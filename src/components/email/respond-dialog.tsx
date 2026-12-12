@@ -119,6 +119,7 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
             onSubmit={send}
             minHeight={160}
             placeholder={mode === "forward" ? "Add a message (optional)" : "Write your reply"}
+            fields="email"
             actions={
               <>
                 <TemplateMenu
