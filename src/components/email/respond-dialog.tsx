@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from "@heroicons/react/20/solid";
-import { emailResponseContext, listTemplates, sendEmailResponse } from "@/actions/email";
+import { emailResponseContext, emailResponseFieldValues, listTemplates, sendEmailResponse } from "@/actions/email";
 import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
 import type { RespondContext, RespondTarget } from "@/lib/email/respond";
-import { splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
+import { escapeHtml, fillMergeTags, fillMergeTagsHtml, type MergeValues } from "@/lib/email/merge-tags";
+import { bareAddress, splitAddresses, type RespondMode } from "@/lib/email/respond-rules";
 import { MergeTagMenu } from "./merge-tag-menu";
 import { TemplateMenu, type Template } from "./template-menu";
 
@@ -62,6 +63,37 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
       stale = true;
     };
   }, [target, mode]);
+
+  // Fields fill in for the first address on the To line: a template put in the answer is written out for them. Loaded ahead, so picking one is instant.
+  const firstTo = splitAddresses(to)[0];
+  const address = firstTo ? bareAddress(firstTo) : null;
+  const [fieldValues, setFieldValues] = useState<{ address: string; values: MergeValues } | null>(null);
+  const values = fieldValues && fieldValues.address === address ? fieldValues.values : null;
+  useEffect(() => {
+    if (!context || !address || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
+    let stale = false;
+    // A moment after typing stops, so each letter of an address isn't a lookup.
+    const t = setTimeout(
+      () =>
+        emailResponseFieldValues({ target, address }).then(
+          (r) => !stale && r.ok && setFieldValues({ address, values: r.data }),
+          () => {},
+        ),
+      300,
+    );
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [context, address, target]);
+
+  /** The values for the first To address: loaded already, or now. Nothing while there's no address that could be one. */
+  const valuesNow = async () => {
+    if (!address || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return null;
+    if (values) return values;
+    const r = await emailResponseFieldValues({ target, address }).catch(() => null);
+    return r?.ok ? r.data : null;
+  };
 
   const count = splitAddresses(to).length + splitAddresses(cc).length;
   const send = () => {
@@ -125,14 +157,24 @@ export function RespondDialog({ responding, onClose }: { responding: Responding;
                 <TemplateMenu
                   templates={templates}
                   className="h-7"
-                  onPick={(t) => {
-                    // The subject stays: it's what keeps the answer in its conversation.
-                    setBody(t.body);
-                    editor.current?.setContent(t.body);
+                  onPick={async (t) => {
+                    // The subject stays: it's what keeps the answer in its conversation. Without an address yet, the fields fill in when it's sent.
+                    const v = await valuesNow();
+                    const filled = v ? fillMergeTagsHtml(t.body, v) : t.body;
+                    setBody(filled);
+                    editor.current?.setContent(filled);
                     setLeftFiles(t.attachments.length > 0);
                   }}
                 />
-                <MergeTagMenu onInsert={(t) => editor.current?.insert(`{{${t}}}`)} className="h-7" />
+                <MergeTagMenu
+                  onInsert={async (tag) => {
+                    const v = await valuesNow();
+                    const text = v ? fillMergeTags(`{{${tag}}}`, v) : `{{${tag}}}`;
+                    if (!text) return void toast.error(`That field is empty for ${address}, so nothing went in. Type it instead.`);
+                    editor.current?.insert(escapeHtml(text));
+                  }}
+                  className="h-7"
+                />
               </>
             }
           />
