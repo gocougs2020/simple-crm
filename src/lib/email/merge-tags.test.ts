@@ -39,6 +39,13 @@ describe("merge tags", () => {
     assert.ok(!twice.includes("Internal note"));
     // Reads the same, with the zero-width space hidden between the braces.
     assert.equal(once.replace(/\u200B/g, ""), "Hi {{custom.secret}} at {{ email }} in {{custom.secret|x}}");
+    // Nor two values side by side, or a value against the author's own braces.
+    const split = mergeValues({ firstName: "Ann{", lastName: "{custom.secret}}", organizationName: "custom.secret}", custom: { secret: "Internal note" } });
+    for (const t of ["{{first_name}}{{last_name}}", "{{{{company}}}"]) {
+      const filled = fillMergeTags(t, split);
+      assert.deepEqual(findMergeTags(filled), [], t);
+      assert.ok(!fillMergeTags(filled, split).includes("Internal note"), t);
+    }
     const html = fillMergeTagsHtml(sanitizeHtml(fillMergeTagsHtml('<p>Hi <span data-merge-tag="first_name">{{first_name}}</span></p>', evil)), evil);
     assert.ok(!html.includes("Internal note"));
     assert.deepEqual(findMergeTags(html), []);

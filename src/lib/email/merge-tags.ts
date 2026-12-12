@@ -136,8 +136,9 @@ export function fillMergeTags(text: string, values: MergeValues, escape: (s: str
  * empty or isn't a field. Never a working tag itself: a value is a person's
  * data (an imported name could be "{{custom.notes}}"), and an email filled in
  * the browser is filled again when it's sent, so a tag in a value would pull
- * in a field the author never chose. An invisible zero-width space between
- * braces keeps the text as it reads and stops it being a tag.
+ * in a field the author never chose. An invisible zero-width space on both
+ * sides of every brace keeps the text as it reads and stops it being, or
+ * joining the text or value next to it into, a tag.
  */
 export function mergeValue(values: MergeValues, tag: string): string | null {
   const name = tag.toLowerCase();
@@ -145,7 +146,7 @@ export function mergeValue(values: MergeValues, tag: string): string | null {
   if (name.startsWith("custom.")) v = values.custom && Object.hasOwn(values.custom, name.slice(7)) ? values.custom[name.slice(7)] : null;
   else if ((mergeTags as readonly string[]).includes(name)) v = values[name as MergeTag];
   v = v?.trim();
-  return v ? v.replace(/\{(?=\{)/g, "{\u200B") : null;
+  return v ? v.replace(/[{}]/g, "\u200B$&\u200B") : null;
 }
 
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
