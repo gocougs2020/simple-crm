@@ -152,7 +152,9 @@ function FallbackForm({ label, tag, fallback, onSave, onRemove }: { label: strin
     <form
       className="flex flex-col gap-2"
       onSubmit={(e) => {
+        // Not the form the editor may sit in (a Context entry): React passes a submit up through portals.
         e.preventDefault();
+        e.stopPropagation();
         onSave(cleanFallback(value));
       }}
     >

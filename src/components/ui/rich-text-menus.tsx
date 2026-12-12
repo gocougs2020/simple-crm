@@ -203,7 +203,9 @@ export function LinkForm({ initial, onSubmit, onCancel, onRemove, id = "rich-tex
     <form
       className="flex items-center gap-1"
       onSubmit={(e) => {
+        // The editor can sit inside a form (a Context entry): React passes a submit up through portals, so keep it here.
         e.preventDefault();
+        e.stopPropagation();
         if (url.trim()) onSubmit(url);
       }}
     >
