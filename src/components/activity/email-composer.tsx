@@ -16,7 +16,7 @@ import { RichText, type RichTextHandle } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
 import type { EmailAttachment } from "@/db/schema";
 import { MAX_EMAIL_RECIPIENTS } from "@/lib/constants";
-import { fillMergeTags, type MergeValues } from "@/lib/email/merge-tags";
+import { escapeHtml, fillMergeTags, fillMergeTagsHtml, type MergeValues } from "@/lib/email/merge-tags";
 import { splitAddresses } from "@/lib/email/respond-rules";
 import type { Links } from "./composer";
 import { PeopleChips, type Contact } from "./people-picker";
@@ -88,7 +88,7 @@ export function EmailComposer({
   const [signature, setSignature] = useState<Signature | undefined>(undefined);
   const [withSignature, setWithSignature] = useState(false);
   const hasMailbox = !!comms.mailbox;
-  /** What the fields say for the first person on the To line, who they fill in for: the chips show it. */
+  /** What the fields say for the first person on the To line, who they fill in for: a template or field put in this email is written out with it. */
   const [fieldValues, setFieldValues] = useState<{ personId: string; values: MergeValues } | null>(null);
   const firstId = first?.personId ?? null;
   const values = fieldValues && fieldValues.personId === firstId ? fieldValues.values : null;
@@ -125,15 +125,26 @@ export function EmailComposer({
     };
   }, [firstId, links.clientId]);
 
-  const insertTag = (tag: string) => {
-    const text = `{{${tag}}}`;
+  /** The values for whoever the email is to: loaded already, or now. Nothing with nobody on the To line, or when they can't be loaded. */
+  const valuesNow = async () => {
+    if (!firstId) return null;
+    if (values) return values;
+    const r = await recordEmailFieldValues({ personId: firstId, clientId: links.clientId ?? null }).catch(() => null);
+    return r?.ok ? r.data : null;
+  };
+
+  /** A field goes in as what it says for them; with nobody to fill it for yet, as the field, filled in when it's sent. */
+  const insertTag = async (tag: string) => {
+    const v = await valuesNow();
+    const text = v ? fillMergeTags(`{{${tag}}}`, v) : `{{${tag}}}`;
+    if (!text) return void toast.error(`That field is empty for ${first?.name ?? "them"}, so nothing went in. Fill it in on their record, or type it.`);
     if (lastFocus === "subject" && subjectRef.current) {
       const el = subjectRef.current;
       const at = el.selectionStart ?? subject.length;
       setSubject(subject.slice(0, at) + text + subject.slice(el.selectionEnd ?? at));
       setTimeout(() => el.setSelectionRange(at + text.length, at + text.length));
       el.focus();
-    } else editor.current?.insert(text);
+    } else editor.current?.insert(escapeHtml(text));
   };
 
   const send = () => {
@@ -209,11 +220,13 @@ export function EmailComposer({
         <TemplateMenu
           templates={templates}
           className="h-7 shrink-0"
-          onPick={(t) => {
-            // Filled in for whoever it's to, so the subject reads as it will be sent; until that's known, the fields fill in when it's sent.
-            setSubject(values ? fillMergeTags(t.subject, values) : t.subject);
-            setBody(t.body);
-            editor.current?.setContent(t.body);
+          onPick={async (t) => {
+            // Written out for whoever it's to, so the email reads as it will be sent. With nobody on the To line yet, the fields stay and fill in when it's sent.
+            const v = await valuesNow();
+            const body = v ? fillMergeTagsHtml(t.body, v) : t.body;
+            setSubject(v ? fillMergeTags(t.subject, v) : t.subject);
+            setBody(body);
+            editor.current?.setContent(body);
             // The template's files come along; anything already attached stays.
             setAttachments((list) => [...list, ...t.attachments.filter((a) => !list.some((x) => x.fileId === a.fileId))]);
           }}
@@ -247,7 +260,6 @@ export function EmailComposer({
           placeholder={toIds.length > 1 ? "Hi all," : `Hi {{first_name}},`}
           actions={<MergeTagMenu onInsert={insertTag} className="h-7" />}
           fields="email"
-          fieldValues={values}
         />
       </div>
       {viaMailbox && signature ? (

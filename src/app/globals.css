@@ -347,15 +347,6 @@
     font-weight: 400;
     color: var(--text-muted);
   }
-  /* In an email to someone, the chip shows what it fills in with: their value at the text's size, dashed when it's a fallback or nothing. */
-  & .merge-chip.is-value,
-  & .merge-chip.is-fallback {
-    font-size: inherit;
-  }
-  & .merge-chip.is-fallback,
-  & .merge-chip.is-empty {
-    border-style: dashed;
-  }
 }
 
 /*

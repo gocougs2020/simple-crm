@@ -6,25 +6,17 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from 
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import type { Mark, NodeType } from "@tiptap/pm/model";
-import { createContext, useContext, useState } from "react";
+import { useState } from "react";
 import { useApp } from "@/components/app-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/menu";
-import { campaignMergeTags, cleanFallback, defaultFallback, findMergeTags, isMergeTag, mergeFieldLabel, mergeTagLabels, mergeTags, mergeTagText, mergeValue, type MergeValues } from "@/lib/email/merge-tags";
+import { campaignMergeTags, cleanFallback, defaultFallback, findMergeTags, isMergeTag, mergeFieldLabel, mergeTagLabels, mergeTags, mergeTagText } from "@/lib/email/merge-tags";
 
 /** Which fields an editor offers: an email's (with the sender's) or a campaign's (without). */
 export type FieldSet = "email" | "campaign";
 
 type Custom = { key: string; label: string };
-
-/**
- * What the fields say for the person an email is to, while it's written to
- * someone in particular (a record's email). The chips show these values
- * instead of the fields' names; null shows the names, as in a template.
- */
-export const FieldValues = createContext<MergeValues | null>(null);
-
 
 /** The fields an editor offers, for the "/" menu: built-in ones first, then the person's custom fields. */
 export function fieldOptions(set: FieldSet, custom: Custom[]) {
@@ -107,59 +99,27 @@ function chipTagsIn(state: EditorState, type: NodeType) {
   return tr;
 }
 
-/**
- * What a chip shows for the person the email is to: their value, else the
- * fallback it sends instead, else that it's empty. Nothing while there's no
- * one person (a template).
- */
-function chipPreview(values: MergeValues | null, tag: string, fallback: string | null) {
-  if (!values) return null;
-  const value = mergeValue(values, tag);
-  if (value) return { kind: "value" as const, text: value };
-  const instead = fallback ?? defaultFallback(tag);
-  return instead ? { kind: "fallback" as const, text: instead } : { kind: "empty" as const, text: "" };
-}
-
 function FieldChip({ node, updateAttributes, deleteNode, selected, editor }: ReactNodeViewProps) {
   const { customFields } = useApp();
   const tag = node.attrs.tag as string;
   const fallback = node.attrs.fallback as string | null;
   const label = mergeFieldLabel(tag, customFields.filter((f) => f.entityType === "person"));
-  const preview = chipPreview(useContext(FieldValues), tag, fallback);
   const [open, setOpen] = useState(false);
   const editable = editor.isEditable;
-  const says =
-    preview?.kind === "value"
-      ? `${label}: ${preview.text}`
-      : preview?.kind === "fallback"
-        ? `${label} is empty for them, so it says “${preview.text}”`
-        : preview
-          ? `${label} is empty for them, so nothing is filled in`
-          : `${label} field${fallback ? `, or “${fallback}” when it's empty` : ""}`;
+  const says = `${label} field${fallback ? `, or “${fallback}” when it's empty` : ""}`;
   return (
     <NodeViewWrapper as="span" contentEditable={false}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
           <button
             type="button"
-            className={clsx("merge-chip", preview && `is-${preview.kind}`, selected && "is-selected")}
+            className={clsx("merge-chip", selected && "is-selected")}
             onClick={() => editable && setOpen(true)}
             aria-label={`${says}. Set what to use when it's empty`}
-            title={editable ? `${says}. Click to set what to use when it's empty.` : says}
+            title={editable ? "Set what to use when it's empty" : undefined}
           >
-            {preview?.kind === "value" || preview?.kind === "fallback" ? (
-              preview.text
-            ) : preview ? (
-              <>
-                {label}
-                <span className="merge-chip-fallback">empty</span>
-              </>
-            ) : (
-              <>
-                {label}
-                {fallback ? <span className="merge-chip-fallback">or “{fallback}”</span> : null}
-              </>
-            )}
+            {label}
+            {fallback ? <span className="merge-chip-fallback">or “{fallback}”</span> : null}
           </button>
         </PopoverAnchor>
         <PopoverContent

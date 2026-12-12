@@ -15,7 +15,7 @@ import { mentionQuery } from "@/lib/chat/format";
 import { Popover, PopoverAnchor, PopoverContent } from "./menu";
 import { MentionMenu, type MentionOption } from "./mention-menu";
 import { RichTextFrame, type RichTextHandle, type RichTextProps } from "./rich-text";
-import { FieldValues, fieldOptions, MergeField } from "./rich-text-fields";
+import { fieldOptions, MergeField } from "./rich-text-fields";
 import { applyLink, BlockStylePicker, LinkForm, LinkMenu, MarkTools, QuoteIcon, removeLink, SelectionMenu, Tool, ToolDivider } from "./rich-text-menus";
 import { matchSlash, SlashMenu, slashItems, slashQuery } from "./rich-text-slash";
 
@@ -85,7 +85,6 @@ export function RichTextEditor({
   dictation = toolbar,
   mentions,
   fields,
-  fieldValues = null,
   footer,
 }: RichTextProps) {
   /** Whether the teammate has put the cursor somewhere in the text (clicked, tabbed in, or typed). */
@@ -269,11 +268,7 @@ export function RichTextEditor({
       minHeight={minHeight}
       footer={footer}
     >
-      {editor ? (
-        <FieldValues.Provider value={fieldValues}>
-          <EditorContent editor={editor} />
-        </FieldValues.Provider>
-      ) : null}
+      {editor ? <EditorContent editor={editor} /> : null}
       {editor ? <SelectionMenu editor={editor} /> : null}
       {editor ? <LinkMenu editor={editor} /> : null}
       <div ref={frame} className="pointer-events-none absolute inset-0" aria-hidden />
