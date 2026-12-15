@@ -18,6 +18,7 @@ export function Dialog({
   footer,
   size = "md",
   trigger,
+  sticky,
 }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -27,6 +28,8 @@ export function Dialog({
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   trigger?: ReactNode;
+  /** Holds something being written: a click outside or Escape doesn't close it, only its close button does. */
+  sticky?: boolean;
 }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
@@ -39,6 +42,8 @@ export function Dialog({
             "inset-x-0 bottom-0 animate-slide-up rounded-t-xl sm:inset-auto sm:top-[12vh] sm:left-1/2 sm:max-h-[80vh] sm:-translate-x-1/2 sm:animate-pop-in sm:rounded-xl",
             { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "sm:max-w-4xl" }[size],
           )}
+          onInteractOutside={sticky ? (e) => e.preventDefault() : undefined}
+          onEscapeKeyDown={sticky ? (e) => e.preventDefault() : undefined}
           onOpenAutoFocus={(e) => {
             // Focus the first field rather than the close button.
             const first = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("input:not([type=hidden]),textarea,select,[contenteditable=true]");
