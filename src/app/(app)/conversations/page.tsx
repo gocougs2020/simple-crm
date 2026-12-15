@@ -8,7 +8,7 @@ import { getConversation, listConversations, parseKey, type Channel, type Conver
 
 export const metadata: Metadata = { title: "Conversations" };
 
-const filters = ["all", "unread", "mine", "unknown"] as const satisfies readonly ConversationFilter[];
+const filters = ["all", "unread", "mine", "unknown", "archive", "spam", "trash", "sent"] as const satisfies readonly ConversationFilter[];
 const channels = ["text", "email", "call"] as const satisfies readonly Channel[];
 
 export default function ConversationsPage({ searchParams }: PageProps<"/conversations">) {
@@ -34,6 +34,6 @@ async function Conversations({ searchParams }: Pick<PageProps<"/conversations">,
   const q = one(sp.q);
   const key = parseKey(one(sp.c));
   const [rows, open] = await Promise.all([listConversations(user.id, { q, filter }), key ? getConversation(key, user.id) : null]);
-  const context = open ? await recordContext({ personId: open.person?.id ?? null, organizationId: open.organizationId }) : null;
+  const context = open ? await recordContext({ personId: open.personId, organizationId: open.organizationId }) : null;
   return <ConversationsView rows={rows} open={open} context={context} filters={{ filter, q }} via={via} />;
 }

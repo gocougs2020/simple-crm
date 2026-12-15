@@ -31,6 +31,7 @@ import {
   CheckCircleIcon as CheckCircleSolid,
   EllipsisHorizontalCircleIcon as EllipsisSolid,
   ChatBubbleOvalLeftEllipsisIcon as ChatSolid,
+  ChatBubbleLeftRightIcon as ConversationsSolid,
   HomeIcon as HomeSolid,
 } from "@heroicons/react/24/solid";
 import { signOut } from "@/actions/auth";
@@ -210,7 +211,7 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
       </main>
       {/* Phones and small tablets: the main places sit under the thumb; the rest are one tap away under More. */}
       <nav aria-label="Main" className="app-tabbar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-md select-none lg:hidden">
-        <ul className="mx-auto grid h-14 max-w-xl grid-cols-5">
+        <ul className="mx-auto grid h-14 max-w-xl grid-cols-6">
           {phoneTabs.map((t) => {
             const item = nav.find((n) => n.href === t.href);
             const active = isActive(t.href);
@@ -277,6 +278,7 @@ const phoneTabs: { href: string; label: string; icon: ComponentType<{ className?
   { href: "/", label: "Home", icon: HomeIcon, solid: HomeSolid },
   { href: "/clients", label: "Clients", icon: BriefcaseIcon, solid: BriefcaseSolid },
   { href: "/activities", label: "Activities", icon: CheckCircleIcon, solid: CheckCircleSolid },
+  { href: "/conversations", label: "Inbox", icon: ChatBubbleLeftRightIcon, solid: ConversationsSolid },
   { href: "/chat", label: "Chat", icon: ChatBubbleOvalLeftEllipsisIcon, solid: ChatSolid },
 ];
 

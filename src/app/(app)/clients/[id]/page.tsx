@@ -6,6 +6,8 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { Composer } from "@/components/activity/composer";
+import { RecordConversation, RecordViewSwitch } from "@/components/conversations/record-view";
+import { getConversation } from "@/lib/conversations/unified";
 import { RecordSummary } from "@/components/records/record-summary";
 import { Timeline } from "@/components/activity/timeline";
 import { BillingCard } from "@/components/clients/billing-card";
@@ -31,19 +33,21 @@ export async function generateMetadata({ params }: PageProps<"/clients/[id]">): 
   return { title: row?.client.name ?? "Client" };
 }
 
-export default function ClientPage({ params }: PageProps<"/clients/[id]">) {
+export default function ClientPage({ params, searchParams }: PageProps<"/clients/[id]">) {
   return (
     <>
       <DynamicMarker />
       <Suspense fallback={<PageSkeleton />}>
-        <Client params={params} />
+        <Client params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
+async function Client({ params, searchParams }: Pick<PageProps<"/clients/[id]">, "params" | "searchParams">) {
   const { id } = await params;
+  // The activity timeline unless they switched to the conversation with everyone at the client.
+  const view = (await searchParams).view === "conversation" ? "conversation" : "activity";
   if (!z.uuid().safeParse(id).success) notFound();
   const row = await getClient(id);
   if (!row) {
@@ -56,12 +60,13 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const c = client.category;
   // Their own private mail with this record is on the timeline, for them alone.
   const viewer = await requireUser();
-  const [tl, metrics, associated, alsoTied, contracts] = await Promise.all([
+  const [tl, metrics, associated, alsoTied, contracts, conversation] = await Promise.all([
     recordTimeline("client", id, viewer.id),
     metricsOf(id),
     clientPeople(client),
     otherOrganizationsOfClient(id),
     contractsOf(id),
+    view === "conversation" ? getConversation({ kind: "c", id }, viewer.id) : null,
   ]);
   // Everyone a call, email, text or meeting from this page can be with: the contact, then decision makers, then everyone else.
   const contacts = associated.map(({ person: p, source }) => ({
@@ -132,17 +137,24 @@ async function Client({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
         }
       >
         <RecordSummary entity="client" id={id} summary={client.summary} summaryAt={client.summaryAt} />
-        <Composer links={{ clientId: id }} recipient={contacts.find((c) => c.personId === client.personId) ?? contacts[0] ?? null} contacts={contacts} />
-        <Timeline
-          lastContactAt={tl.lastContactAt}
-          planned={tl.planned}
-          pinned={tl.pinned}
-          past={tl.past} hasMore={tl.hasMore} counts={tl.counts}
-          context={{ type: "client", id, category: c }}
-          fileLinks={{ clientId: id, personId: client.personId, organizationId: client.organizationId }}
-          files={tl.files}
-          emptyHint={c === "prospective" ? "Calls, emails and notes with this prospect show up here, along with every stage change." : "Every interaction, email, billing change and stage move with this client shows up here."}
-        />
+        <RecordViewSwitch view={view} />
+        {conversation ? (
+          <RecordConversation conversation={conversation} />
+        ) : (
+          <>
+            <Composer links={{ clientId: id }} recipient={contacts.find((c) => c.personId === client.personId) ?? contacts[0] ?? null} contacts={contacts} />
+            <Timeline
+              lastContactAt={tl.lastContactAt}
+              planned={tl.planned}
+              pinned={tl.pinned}
+              past={tl.past} hasMore={tl.hasMore} counts={tl.counts}
+              context={{ type: "client", id, category: c }}
+              fileLinks={{ clientId: id, personId: client.personId, organizationId: client.organizationId }}
+              files={tl.files}
+              emptyHint={c === "prospective" ? "Calls, emails and notes with this prospect show up here, along with every stage change." : "Every interaction, email, billing change and stage move with this client shows up here."}
+            />
+          </>
+        )}
       </RecordBody>
     </>
   );

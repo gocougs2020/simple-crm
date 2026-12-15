@@ -9,7 +9,7 @@ export function EmailTabs() {
   const pathname = usePathname();
   const { comms } = useApp();
   const tabs = [
-    { href: "/email", label: "Inbox", active: pathname === "/email" },
+    // The inbox itself is on the Conversations page; /email still opens the old one by its address.
     // Only their own connected mailbox, and only for them.
     ...(comms.outlook
       ? [

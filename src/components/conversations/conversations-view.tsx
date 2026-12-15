@@ -1,9 +1,23 @@
 "use client";
 
 import clsx from "clsx";
-import { useState } from "react";
-import { ChatBubbleLeftEllipsisIcon, EnvelopeIcon, ExclamationCircleIcon, PencilSquareIcon, PhoneIcon, PhoneXMarkIcon } from "@heroicons/react/20/solid";
+import { useState, useTransition } from "react";
+import {
+  ArchiveBoxIcon,
+  ArrowPathIcon,
+  ChatBubbleLeftEllipsisIcon,
+  ChevronDownIcon,
+  EnvelopeIcon,
+  ExclamationCircleIcon,
+  ExclamationTriangleIcon,
+  PaperAirplaneIcon,
+  PencilSquareIcon,
+  PhoneIcon,
+  PhoneXMarkIcon,
+  TrashIcon,
+} from "@heroicons/react/20/solid";
 import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
+import { syncNow } from "@/actions/inbox";
 import { useApp } from "@/components/app-context";
 import { RecordPicker, type PickerValue } from "@/components/records/record-picker";
 import { PageHeader } from "@/components/shell/app-shell";
@@ -14,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Tooltip } from "@/components/ui/menu";
+import { toast } from "@/components/ui/toast";
 import { Segmented } from "@/components/ui/segmented";
 import type { RecordContext } from "@/lib/conversations/record-context";
 import type { Channel, ConversationFilter, ConversationRow, OpenConversation } from "@/lib/conversations/unified";
@@ -30,6 +46,18 @@ const filterList: { value: ConversationFilter; label: string }[] = [
   { value: "unknown", label: "Not in the CRM" },
 ];
 
+/** Email that was filed away. It's out of the main list, and comes back with Move back to conversations. */
+const folderList: {
+  value: ConversationFilter;
+  label: string;
+  icon: typeof ArchiveBoxIcon;
+}[] = [
+  { value: "archive", label: "Archived email", icon: ArchiveBoxIcon },
+  { value: "sent", label: "Sent, no reply yet", icon: PaperAirplaneIcon },
+  { value: "spam", label: "Spam", icon: ExclamationTriangleIcon },
+  { value: "trash", label: "Trash", icon: TrashIcon },
+];
+
 /**
  * Conversations, side by side like a chat app: everyone the team has texted,
  * emailed or called on the left (newest first, unread marked), the whole back
@@ -40,30 +68,75 @@ export function ConversationsView({ rows, open, context, filters, via }: { rows:
   const { canEdit } = useApp();
   const { set } = useListParams();
   const [composing, setComposing] = useState(false);
+  const [syncing, startSync] = useTransition();
   const unread = rows.filter((r) => r.unread).length;
+  const sync = () =>
+    startSync(async () => {
+      const r = await syncNow();
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(r.data.synced ? `${r.data.synced} email conversation${r.data.synced === 1 ? "" : "s"} updated` : "Email is up to date");
+    });
 
   return (
     <div className="flex h-app flex-col">
-      <PageHeader title="Conversations" sub={<p className="text-[12.5px] text-muted">{filters.filter === "all" && !filters.q ? (unread ? `${unread} unread for you` : "Nothing unread for you") : "Texts, emails and calls with each person"}</p>}>
-        {canEdit ? (
-          <Button variant="primary" onClick={() => setComposing(true)}>
-            <PencilSquareIcon />
-            New conversation
-          </Button>
-        ) : null}
-      </PageHeader>
+      {/* On a phone an open conversation takes the whole screen; the page title comes back with the list. */}
+      <div className={clsx(open && "hidden lg:block")}>
+        <PageHeader
+          title="Conversations"
+          sub={<p className="text-[12.5px] text-muted">{filters.filter === "all" && !filters.q ? (unread ? `${unread} unread for you` : "Nothing unread for you") : "Texts, emails and calls with each person"}</p>}
+        >
+          {canEdit ? (
+            <Tooltip content="Check the team's inboxes for new email now">
+              <Button variant="outline" onClick={sync} loading={syncing}>
+                {!syncing ? <ArrowPathIcon /> : null}
+                Check email
+              </Button>
+            </Tooltip>
+          ) : null}
+          {canEdit ? (
+            <Button variant="primary" onClick={() => setComposing(true)}>
+              <PencilSquareIcon />
+              New conversation
+            </Button>
+          ) : null}
+        </PageHeader>
+      </div>
       <div className="grid min-h-0 flex-1 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)_300px]">
         <List rows={rows} filters={filters} unread={unread} openKey={open?.key ?? null} hidden={!!open} />
         <div className={clsx("min-h-0 min-w-0 flex-col border-line lg:flex lg:border-l", open ? "flex" : "hidden xl:col-span-2")}>
           {open ? (
-            <ConversationThread key={open.key} conversation={open} via={via} onBack={() => set({ c: null, via: null })} />
+            <ConversationThread
+              key={open.key}
+              conversation={open}
+              via={via}
+              onBack={() => set({ c: null, via: null })}
+              onClose={(next) =>
+                set({
+                  c: next ?? null,
+                  via: null,
+                  ...(next ? { filter: null } : {}),
+                })
+              }
+            />
           ) : (
-            <EmptyState variant="minimal" icon={ChatBubbleLeftRightIcon} title="Pick a conversation" description="Every text, email and call with a person is in one place. Answer by text, email or a call from the bottom of it." className="h-full" />
+            <EmptyState
+              variant="minimal"
+              icon={ChatBubbleLeftRightIcon}
+              title="Pick a conversation"
+              description="Every text, email and call with a person is in one place. Answer by text, email or a call from the bottom of it."
+              className="h-full"
+            />
           )}
         </div>
         {open ? (
           <aside aria-label="Who it's with" className="hidden min-h-0 overflow-y-auto border-l border-line bg-canvas scroll-thin xl:block">
-            <RecordDetails context={context} unknown={{ phone: open.unknown?.phone, email: open.unknown?.email }} />
+            <RecordDetails
+              context={context}
+              unknown={{
+                phone: open.unknown?.phone,
+                email: open.unknown?.email,
+              }}
+            />
           </aside>
         ) : null}
       </div>
@@ -74,6 +147,7 @@ export function ConversationsView({ rows, open, context, filters, via }: { rows:
 
 function List({ rows, filters, unread, openKey, hidden }: { rows: ConversationRow[]; filters: Filters; unread: number; openKey: string | null; hidden: boolean }) {
   const { set } = useListParams();
+  const folder = folderList.find((f) => f.value === filters.filter);
   return (
     <div className={clsx("min-h-0 flex-col overflow-hidden", hidden ? "hidden lg:flex" : "flex")}>
       <div className="flex flex-col gap-2 border-b border-line p-2">
@@ -86,7 +160,13 @@ function List({ rows, filters, unread, openKey, hidden }: { rows: ConversationRo
                 key={f.value}
                 type="button"
                 aria-pressed={on}
-                onClick={() => set({ filter: f.value === "all" ? null : f.value, c: null, via: null })}
+                onClick={() =>
+                  set({
+                    filter: f.value === "all" ? null : f.value,
+                    c: null,
+                    via: null,
+                  })
+                }
                 className={clsx("flex h-7 items-center gap-1 rounded-full border px-2.5 text-[12.5px] font-medium", on ? "border-accent bg-accent text-accent-foreground" : "border-line text-secondary hover:border-line-strong")}
               >
                 {f.label}
@@ -94,6 +174,28 @@ function List({ rows, filters, unread, openKey, hidden }: { rows: ConversationRo
               </button>
             );
           })}
+          <Menu>
+            <MenuTrigger asChild>
+              <button
+                type="button"
+                className={clsx(
+                  "flex h-7 items-center gap-0.5 rounded-full border py-0 pr-1.5 pl-2.5 text-[12.5px] font-medium",
+                  folder ? "border-accent bg-accent text-accent-foreground" : "border-line text-secondary hover:border-line-strong",
+                )}
+              >
+                {folder?.label ?? "Filed"}
+                <ChevronDownIcon className="size-4" aria-hidden />
+              </button>
+            </MenuTrigger>
+            <MenuContent align="start" className="w-52">
+              <MenuLabel>Email that was filed away</MenuLabel>
+              {folderList.map((f) => (
+                <MenuItem key={f.value} icon={<f.icon />} onSelect={() => set({ filter: f.value, c: null, via: null })}>
+                  {f.label}
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
         </div>
       </div>
       <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto scroll-thin">
@@ -104,7 +206,7 @@ function List({ rows, filters, unread, openKey, hidden }: { rows: ConversationRo
           <li>
             <EmptyState
               variant="minimal"
-              title={filters.q ? "Nothing matches" : filters.filter === "unread" ? "You're all caught up" : "No conversations yet"}
+              title={filters.q ? "Nothing matches" : filters.filter === "unread" ? "You're all caught up" : folder ? `Nothing in ${folder.label.toLowerCase()}` : "No conversations yet"}
               description={
                 filters.q
                   ? "Try a name, a company or words from a text or email."
@@ -114,7 +216,9 @@ function List({ rows, filters, unread, openKey, hidden }: { rows: ConversationRo
                       ? "Nobody you own has been texted, emailed or called yet."
                       : filters.filter === "unknown"
                         ? "Every number and address that got in touch is on a person."
-                        : "Texts, emails and calls with people show up here. Start one with New conversation."
+                        : folder
+                          ? "Email you archive, mark as spam or trash from a conversation's menu is kept here."
+                          : "Texts, emails and calls with people show up here. Start one with New conversation."
               }
             />
           </li>
@@ -159,7 +263,11 @@ function Row({ row: r, active }: { row: ConversationRow; active: boolean }) {
             ) : null}
           </span>
           <span className={clsx("line-clamp-2 text-[12.5px]", r.unread ? "text-primary" : "text-muted")}>
-            {l?.failed ? <ExclamationCircleIcon className="mr-1 inline size-3.5 align-[-2px] text-error" aria-label="Didn't send" /> : Icon ? <Icon className={clsx("mr-1 inline size-3.5 align-[-2px]", missedCall ? "text-error" : "text-faint")} aria-hidden /> : null}
+            {l?.failed ? (
+              <ExclamationCircleIcon className="mr-1 inline size-3.5 align-[-2px] text-error" aria-label="Didn't send" />
+            ) : Icon ? (
+              <Icon className={clsx("mr-1 inline size-3.5 align-[-2px]", missedCall ? "text-error" : "text-faint")} aria-hidden />
+            ) : null}
             {said}
           </span>
           {r.detail || !r.inCrm ? (
@@ -211,9 +319,21 @@ function NewConversation({ onClose }: { onClose: () => void }) {
               value={channel}
               onChange={setChannel}
               options={[
-                { value: "text", label: "Text", icon: <ChatBubbleLeftEllipsisIcon className="size-3.5" aria-hidden /> },
-                { value: "email", label: "Email", icon: <EnvelopeIcon className="size-3.5" aria-hidden /> },
-                { value: "call", label: "Call", icon: <PhoneIcon className="size-3.5" aria-hidden /> },
+                {
+                  value: "text",
+                  label: "Text",
+                  icon: <ChatBubbleLeftEllipsisIcon className="size-3.5" aria-hidden />,
+                },
+                {
+                  value: "email",
+                  label: "Email",
+                  icon: <EnvelopeIcon className="size-3.5" aria-hidden />,
+                },
+                {
+                  value: "call",
+                  label: "Call",
+                  icon: <PhoneIcon className="size-3.5" aria-hidden />,
+                },
               ]}
             />
           )}
