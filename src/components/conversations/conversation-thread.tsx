@@ -69,8 +69,10 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
   // Opening it reads it, when it's this teammate's to read: every unread text and email conversation underneath.
   const canChange = c.readState.canChange;
   const unreadKey = [...c.unreadTextThreads, ...c.unreadMailThreads].join(",");
+  // Marked unread from the menu while it's still open (inside a record page): leave it unread.
+  const keptUnread = useRef(false);
   useEffect(() => {
-    if (!canChange || !unreadKey) return;
+    if (!canChange || !unreadKey || keptUnread.current) return;
     for (const id of c.unreadTextThreads) void openTextThread(id);
     for (const id of c.unreadMailThreads) void markThreadRead(id, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids are in unreadKey
@@ -133,7 +135,7 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
             {group ? null : <ReadNote state={c.readState} read={c.read} />}
           </div>
           {target ? <CallButton variant="ghost" target={{ name: target.name, phone: target.phone, personId: target.id, clientId: c.client?.id, organizationId: c.organization?.id }} /> : null}
-          <ThreadMenu conversation={c} onClose={onClose} />
+          <ThreadMenu conversation={c} onClose={onClose} onUnread={() => (keptUnread.current = true)} />
         </div>
         {speakers.length > 1 ? (
           <div className="mt-2.5 flex flex-wrap gap-1" role="group" aria-label="With">
@@ -201,7 +203,7 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
 }
 
 /** Mark unread, and for an email conversation on its own: file it, or say whose it is. */
-function ThreadMenu({ conversation: c, onClose }: { conversation: OpenConversation; onClose?: (next?: string) => void }) {
+function ThreadMenu({ conversation: c, onClose, onUnread }: { conversation: OpenConversation; onClose?: (next?: string) => void; onUnread: () => void }) {
   const { canEdit } = useApp();
   const [, start] = useTransition();
   const [linking, setLinking] = useState(false);
@@ -214,6 +216,7 @@ function ThreadMenu({ conversation: c, onClose }: { conversation: OpenConversati
     });
   const unread = () =>
     act(async () => {
+      onUnread();
       // The newest conversation underneath carries the unread mark; a text wins when there are both.
       if (c.latestTextThread) return markTextThreadRead(c.latestTextThread, false);
       return markThreadRead(c.latestMailThread!, false);

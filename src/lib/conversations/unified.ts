@@ -85,12 +85,11 @@ export async function listConversations(userId: string, opts: { q?: string; filt
   if (isFolder(filter)) return mailRows(userId, { q, folder: filter });
   const [known, texts, mail] = await Promise.all([
     filter === "unknown" ? [] : peopleRows(userId, { q, filter, limit: opts.limit ?? 200 }),
-    filter === "mine" ? [] : listTextThreads(userId, { q, filter: filter === "unread" ? "unread" : "all", limit: 100 }),
+    filter === "mine" ? [] : // Only numbers not on a person: a known person's texts are in their own row, and mustn't use up the limit.
+    listTextThreads(userId, { q, filter: filter === "unread" ? "unread" : "all", limit: 100, noPerson: true }),
     filter === "mine" ? [] : mailRows(userId, { q, unreadOnly: filter === "unread", folder: "inbox", unlinked: true }),
   ]);
-  const unknownTexts: ConversationRow[] = texts
-    .filter((t) => !t.personId)
-    .map((t) => ({
+  const unknownTexts: ConversationRow[] = texts.map((t) => ({
       key: `t_${t.id}`,
       name: t.organizationName ?? formatPhone(t.remote),
       detail: t.numberLabel ? `Texted ${t.numberLabel}` : null,
@@ -105,12 +104,17 @@ export async function listConversations(userId: string, opts: { q?: string; filt
 
 async function peopleRows(userId: string, o: { q?: string; filter: ConversationFilter; limit: number }): Promise<ConversationRow[]> {
   const db = await getDb();
+  // Theirs, or an email they were one of several people on (activity_people), as in the open conversation.
   const last = db
-    .select({ personId: activities.personId, at: sql<Date>`max(${activities.occurredAt})`.as("last_at") })
-    .from(activities)
-    .where(sql`${activities.personId} is not null and ${spoken(`"activities"`)}`)
-    .groupBy(activities.personId)
+    .select({ personId: sql<string>`x.person_id`.as("person_id"), at: sql<Date>`max(x.occurred_at)`.as("last_at") })
+    .from(
+      sql`(select a.person_id, a.occurred_at from activities a where a.person_id is not null and ${spoken("a")}
+        union all select ap.person_id, a.occurred_at from activity_people ap join activities a on a.id = ap.activity_id where ${spoken("a")}) x`,
+    )
+    .groupBy(sql`x.person_id`)
     .as("last");
+  /** The ids of activity with this person, each lookup through an index. */
+  const theirs = sql`(select a2.id from activities a2 where a2.person_id = ${people.id} union select ap.activity_id from activity_people ap where ap.person_id = ${people.id})`;
   const where: SQL[] = [isNull(people.archivedAt)];
   const mine = sql`(${personOwner} is null or ${personOwner} = ${userId})`;
   if (o.filter === "unread") where.push(sql`${personUnread} and ${mine}`);
@@ -122,7 +126,7 @@ async function peopleRows(userId: string, o: { q?: string; filter: ConversationF
         sql`${personName} ilike ${term}`,
         sql`${organizations.name} ilike ${term}`,
         sql`${people.email} ilike ${term}`,
-        sql`exists (select 1 from activities a where a.person_id = ${people.id} and ${spoken("a")} and (a.subject ilike ${term} or a.body ilike ${term}))`,
+        sql`exists (select 1 from activities a where a.id in ${theirs} and ${spoken("a")} and (a.subject ilike ${term} or a.body ilike ${term}))`,
       )!,
     );
   }
@@ -138,7 +142,7 @@ async function peopleRows(userId: string, o: { q?: string; filter: ConversationF
           'channel', a.type, 'direction', a.direction, 'subject', a.subject, 'text', left(${plain("a.body")}, 160), 'userId', a.user_id,
           'failed', coalesce((select tm.status in ('failed', 'undelivered') from text_messages tm where tm.id = a.text_message_id), false),
           'callStatus', (select pc.status from phone_calls pc where pc.id = a.call_id))
-        from activities a where a.person_id = ${people.id} and ${spoken("a")} order by a.occurred_at desc limit 1)`,
+        from activities a where a.id in ${theirs} and ${spoken("a")} order by a.occurred_at desc limit 1)`,
     })
     .from(last)
     .innerJoin(people, eq(people.id, last.personId))
