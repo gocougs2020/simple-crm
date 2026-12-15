@@ -10,6 +10,7 @@ describe("live scopes", () => {
     assert.deepEqual(pageScopes("/clients/abc"), ["records"]);
     assert.deepEqual(pageScopes("/email"), ["records", "mail"]);
     assert.deepEqual(pageScopes("/messages"), ["records", "mail"]);
+    assert.deepEqual(pageScopes("/conversations"), ["records", "mail"]);
     assert.deepEqual(pageScopes("/email/campaigns"), ["records"]);
     assert.deepEqual(pageScopes("/chat"), []);
     assert.deepEqual(pageScopes("/files"), ["records", "chat"]);

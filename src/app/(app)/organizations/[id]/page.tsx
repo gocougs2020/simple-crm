@@ -7,6 +7,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { BuildingOffice2Icon } from "@heroicons/react/24/outline";
 import { Composer } from "@/components/activity/composer";
+import { RecordConversation, RecordViewSwitch } from "@/components/conversations/record-view";
+import { getConversation } from "@/lib/conversations/unified";
 import { RecordSummary } from "@/components/records/record-summary";
 import { Timeline } from "@/components/activity/timeline";
 import { FilesCard } from "@/components/files/files-panel";
@@ -25,19 +27,21 @@ export async function generateMetadata({ params }: PageProps<"/organizations/[id
   return { title: org?.name ?? "Organization" };
 }
 
-export default function OrganizationPage({ params }: PageProps<"/organizations/[id]">) {
+export default function OrganizationPage({ params, searchParams }: PageProps<"/organizations/[id]">) {
   return (
     <>
       <DynamicMarker />
       <Suspense fallback={<PageSkeleton />}>
-        <Organization params={params} />
+        <Organization params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Organization({ params }: Pick<PageProps<"/organizations/[id]">, "params">) {
+async function Organization({ params, searchParams }: Pick<PageProps<"/organizations/[id]">, "params" | "searchParams">) {
   const { id } = await params;
+  // The activity timeline unless they switched to the conversation with everyone at the organization.
+  const view = (await searchParams).view === "conversation" ? "conversation" : "activity";
   if (!z.uuid().safeParse(id).success) notFound();
   const org = await getOrganization(id);
   if (!org) {
@@ -48,12 +52,13 @@ async function Organization({ params }: Pick<PageProps<"/organizations/[id]">, "
   }
   // Their own private mail with this record is on the timeline, for them alone.
   const viewer = await requireUser();
-  const [tl, clients, people, parent, children] = await Promise.all([
+  const [tl, clients, people, parent, children, conversation] = await Promise.all([
     recordTimeline("organization", id, viewer.id),
     clientsOfOrganization(id),
     peopleOf(id),
     org.parentId ? getOrganization(org.parentId) : null,
     org.isParent ? organizationsOf(id) : [],
+    view === "conversation" ? getConversation({ kind: "o", id }, viewer.id) : null,
   ]);
   // Everyone a call, email, text or meeting from this page can be with: decision makers, then everyone else, A to Z.
   const contacts = orderPeople(
@@ -88,17 +93,24 @@ async function Organization({ params }: Pick<PageProps<"/organizations/[id]">, "
         }
       >
         <RecordSummary entity="organization" id={id} summary={org.summary} summaryAt={org.summaryAt} />
-        <Composer links={{ organizationId: id }} contacts={contacts} />
-        <Timeline
-          lastContactAt={tl.lastContactAt}
-          planned={tl.planned}
-          pinned={tl.pinned}
-          past={tl.past} hasMore={tl.hasMore} counts={tl.counts}
-          context={{ type: "organization", id }}
-          fileLinks={{ organizationId: id }}
-          files={tl.files}
-          emptyHint={`Everything logged with ${org.name}'s people and clients shows up here too.`}
-        />
+        <RecordViewSwitch view={view} />
+        {conversation ? (
+          <RecordConversation conversation={conversation} />
+        ) : (
+          <>
+            <Composer links={{ organizationId: id }} contacts={contacts} />
+            <Timeline
+              lastContactAt={tl.lastContactAt}
+              planned={tl.planned}
+              pinned={tl.pinned}
+              past={tl.past} hasMore={tl.hasMore} counts={tl.counts}
+              context={{ type: "organization", id }}
+              fileLinks={{ organizationId: id }}
+              files={tl.files}
+              emptyHint={`Everything logged with ${org.name}'s people and clients shows up here too.`}
+            />
+          </>
+        )}
       </RecordBody>
     </>
   );

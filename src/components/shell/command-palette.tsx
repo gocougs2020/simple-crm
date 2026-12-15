@@ -131,7 +131,8 @@ export function CommandPalette() {
         { id: "go-projects", group: "Go to", label: "Projects", icon: RectangleStackIcon, run: go("/projects") },
         { id: "go-context", group: "Go to", label: "Context", icon: BookOpenIcon, run: go("/context") },
         ...(services.stripe ? [{ id: "go-billing", group: "Go to", label: "Billing", icon: CreditCardIcon, run: go("/billing") }] : []),
-        { id: "go-email", group: "Go to", label: "Inbox", icon: EnvelopeIcon, run: go("/email") },
+        { id: "go-conversations", group: "Go to", label: "Conversations", icon: EnvelopeIcon, run: go("/conversations") },
+        { id: "go-email", group: "Go to", label: "Campaigns", icon: EnvelopeIcon, run: go("/email/campaigns") },
         { id: "go-settings", group: "Go to", label: "Settings", icon: Cog6ToothIcon, run: go("/settings") },
       ];
     }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { RecordConversation, RecordViewSwitch } from "@/components/conversations/record-view";
+import { getConversation } from "@/lib/conversations/unified";
 import { currentRecordId } from "@/lib/crm/merged";
 import { Suspense } from "react";
 import { DynamicMarker } from "@/components/dynamic-marker";
@@ -26,19 +28,21 @@ export async function generateMetadata({ params }: PageProps<"/people/[id]">): P
   return { title: row ? personName(row.person) : "Person" };
 }
 
-export default function PersonPage({ params }: PageProps<"/people/[id]">) {
+export default function PersonPage({ params, searchParams }: PageProps<"/people/[id]">) {
   return (
     <>
       <DynamicMarker />
       <Suspense fallback={<PageSkeleton />}>
-        <Person params={params} />
+        <Person params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Person({ params }: Pick<PageProps<"/people/[id]">, "params">) {
+async function Person({ params, searchParams }: Pick<PageProps<"/people/[id]">, "params" | "searchParams">) {
   const { id } = await params;
+  // The activity timeline unless they switched to the conversation.
+  const view = (await searchParams).view === "conversation" ? "conversation" : "activity";
   if (!z.uuid().safeParse(id).success) notFound();
   const row = await getPerson(id);
   if (!row) {
@@ -52,7 +56,7 @@ async function Person({ params }: Pick<PageProps<"/people/[id]">, "params">) {
   const { person, organization } = row;
   // Their own private mail with this record is on the timeline, for them alone.
   const viewer = await requireUser();
-  const [tl, clients, alsoAt] = await Promise.all([recordTimeline("person", id, viewer.id), clientsOfPerson(id, person.organizationId), otherOrganizationsOf(id)]);
+  const [tl, clients, alsoAt, conversation] = await Promise.all([recordTimeline("person", id, viewer.id), clientsOfPerson(id, person.organizationId), otherOrganizationsOf(id), view === "conversation" ? getConversation({ kind: "p", id }, viewer.id) : null]);
   const name = personName(person);
   return (
     <>
@@ -86,8 +90,15 @@ async function Person({ params }: Pick<PageProps<"/people/[id]">, "params">) {
         }
       >
         <RecordSummary entity="person" id={id} summary={person.summary} summaryAt={person.summaryAt} />
-        <Composer links={{ personId: id }} recipient={{ personId: id, name, email: person.email, phone: person.phone, textOptedOut: !!person.textOptOutAt }} />
-        <Timeline lastContactAt={tl.lastContactAt} lastCampaignAt={person.lastCampaignAt} planned={tl.planned} pinned={tl.pinned} past={tl.past} hasMore={tl.hasMore} counts={tl.counts} context={{ type: "person", id }} fileLinks={{ personId: id, organizationId: person.organizationId }} files={tl.files} emptyHint={`Log a call, note or email with ${person.firstName} above and it shows up here.`} />
+        <RecordViewSwitch view={view} />
+        {conversation ? (
+          <RecordConversation conversation={conversation} />
+        ) : (
+          <>
+            <Composer links={{ personId: id }} recipient={{ personId: id, name, email: person.email, phone: person.phone, textOptedOut: !!person.textOptOutAt }} />
+            <Timeline lastContactAt={tl.lastContactAt} lastCampaignAt={person.lastCampaignAt} planned={tl.planned} pinned={tl.pinned} past={tl.past} hasMore={tl.hasMore} counts={tl.counts} context={{ type: "person", id }} fileLinks={{ personId: id, organizationId: person.organizationId }} files={tl.files} emptyHint={`Log a call, note or email with ${person.firstName} above and it shows up here.`} />
+          </>
+        )}
       </RecordBody>
     </>
   );

@@ -21,12 +21,13 @@ const latest = sql<{ body: string; direction: "inbound" | "outbound"; media: num
   where m.thread_id = "text_threads"."id" and m.campaign_id is null and (m.body <> '' or jsonb_array_length(m.media) > 0)
   order by m.created_at desc limit 1)`;
 
-export async function listTextThreads(userId: string, opts: { q?: string; filter?: TextFilter; limit?: number } = {}) {
+export async function listTextThreads(userId: string, opts: { q?: string; filter?: TextFilter; limit?: number; /** Only numbers that aren't on a person. */ noPerson?: boolean } = {}) {
   const db = await getDb();
   const where: SQL[] = [isNotNull(textThreads.lastMessageAt)];
   if (opts.filter === "unread") where.push(unreadFor("text_threads", userId));
   if (opts.filter === "mine") where.push(sql`${conversationOwner("text_threads")} = ${userId}`);
   if (opts.filter === "unknown") where.push(isNull(textThreads.personId), isNull(textThreads.organizationId));
+  if (opts.noPerson) where.push(isNull(textThreads.personId));
   const q = opts.q?.trim();
   if (q) {
     const term = likeTerm(q);
