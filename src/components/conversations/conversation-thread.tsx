@@ -19,6 +19,7 @@ import {
   TrashIcon,
   MegaphoneIcon,
   PaperClipIcon,
+  PencilSquareIcon,
   PhoneArrowDownLeftIcon,
   PhoneArrowUpRightIcon,
   PhoneIcon,
@@ -551,6 +552,8 @@ function Reply({ conversation: c, target, via, onTarget }: { conversation: OpenC
   const [body, setBody] = useState("");
   const [numberId, setNumberId] = useState((comms.numbers.find((n) => n.id === c.textNumberId) ?? comms.numbers.find((n) => n.id === comms.defaultNumberId) ?? comms.numbers[0])?.id ?? "");
   const [pending, start] = useTransition();
+  // Asked to start with an email (New conversation, or a link from a record): its window opens straight away.
+  const [writing, setWriting] = useState(via === "email" && !blocked.email);
   const first = target?.firstName ?? c.name;
   const segments = smsSegments(body);
   const links = c.client ? { clientId: c.client.id } : c.organization ? { organizationId: c.organization.id } : { personId: target?.id };
@@ -630,7 +633,26 @@ function Reply({ conversation: c, target, via, onTarget }: { conversation: OpenC
           </p>
         </>
       ) : channel === "email" ? (
-        <EmailComposer links={links} recipient={{ personId: target!.id, name: target!.name, email: target!.email }} contacts={c.client || c.organization ? c.contacts.map((p) => ({ personId: p.id, name: p.name, email: p.email })) : []} />
+        <>
+          {/* Written in a window of its own, so the conversation keeps its height behind it. */}
+          <Button variant="outline" onClick={() => setWriting(true)}>
+            <PencilSquareIcon />
+            Write an email to {first}
+          </Button>
+          {writing ? (
+            <Dialog open onOpenChange={(o) => !o && setWriting(false)} title={`Email ${target!.name}`} size="lg" sticky>
+              <EmailComposer
+                links={links}
+                recipient={{ personId: target!.id, name: target!.name, email: target!.email }}
+                contacts={c.client || c.organization ? c.contacts.map((p) => ({ personId: p.id, name: p.name, email: p.email })) : []}
+                onDraftSent={() => {
+                  setWriting(false);
+                  router.refresh();
+                }}
+              />
+            </Dialog>
+          ) : null}
+        </>
       ) : (
         <div className="flex flex-wrap items-center gap-3 py-1">
           <CallButton variant="primary" size="md" label={`Call ${first}`} target={{ name: target!.name, phone: target!.phone, personId: target!.id, clientId: c.client?.id, organizationId: c.organization?.id }} />
