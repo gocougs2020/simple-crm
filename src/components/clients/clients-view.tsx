@@ -4,7 +4,7 @@ import clsx from "clsx";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { PlusIcon, Squares2X2Icon, TableCellsIcon } from "@heroicons/react/20/solid";
+import { DocumentArrowUpIcon, PlusIcon, Squares2X2Icon, TableCellsIcon } from "@heroicons/react/20/solid";
 import { BriefcaseIcon } from "@heroicons/react/24/outline";
 import { assignOwner, savePrefs, setArchived } from "@/actions/records";
 import { Segmented } from "@/components/ui/segmented";
@@ -250,6 +250,14 @@ export function ClientsView({
     // The board fills the screen; on a phone the table is a list that scrolls with the page.
     <div className={clsx("flex flex-col", view === "board" ? "h-app" : "sm:h-app")}>
       <PageHeader title="Clients" sub={<p className="mt-0.5 text-[12.5px] text-muted tabular-nums">{summary}</p>}>
+        {canEdit ? (
+          <Button variant="outline" asChild>
+            <Link href="/clients/import-contracts">
+              <DocumentArrowUpIcon />
+              Import contracts
+            </Link>
+          </Button>
+        ) : null}
         {canEdit ? (
           <Button variant="primary" onClick={() => openCreate({ kind: "client", defaults: { category, stageId: pipeline?.stages[0]?.id } })}>
             <PlusIcon />

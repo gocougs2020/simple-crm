@@ -379,6 +379,13 @@
       "when": 1797028468755,
       "tag": "0053_app-logo-and-icon",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797357637859,
+      "tag": "0054_contract-imports",
+      "breakpoints": true
     }
   ]
 }

@@ -261,6 +261,7 @@ export const contractInput = z.object({
   url: contractLink.describe("A link to the contract, like a Dropbox share link. Not together with fileId."),
   fileId: optionalId.describe("An uploaded file that is on this client. Not together with url."),
   active: z.boolean().default(true).describe("Whether the contract is in force."),
+  signedOn: contractDay.describe("When it was signed (the last signature on it), YYYY-MM-DD."),
   startsOn: contractDay.describe("YYYY-MM-DD."),
   endsOn: contractDay,
   notes: optionalText(2000),
@@ -273,3 +274,18 @@ export const contractPatch = contractInput
   .partial()
   .extend({ active: z.boolean().optional().describe("Whether the contract is in force.") });
 export type ContractPatch = z.input<typeof contractPatch>;
+
+/** A suggestion from a contract import, as a teammate corrects it before adding it. Only what's sent changes. */
+export const contractImportPatch = z
+  .object({
+    clientId: z.uuid().nullable(),
+    productLine: z.enum(productFamilies).nullable(),
+    name: z.string().trim().max(160).nullable().transform((v) => v || null),
+    active: z.boolean(),
+    signedOn: contractDay,
+    startsOn: contractDay,
+    endsOn: contractDay,
+    notes: optionalText(2000),
+  })
+  .partial();
+export type ContractImportPatch = z.input<typeof contractImportPatch>;

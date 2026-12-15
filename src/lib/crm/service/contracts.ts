@@ -63,7 +63,7 @@ export async function updateClientContract(a: Actor, contractId: string, patch: 
   const before = await getContract(contractId, clientId);
   // Only what was sent changes: zod's defaults and transforms fill in the rest otherwise.
   const set: Partial<typeof clientContracts.$inferInsert> = {};
-  for (const key of ["name", "url", "fileId", "active", "startsOn", "endsOn", "notes"] as const) if (key in patch) Object.assign(set, { [key]: data[key] });
+  for (const key of ["name", "url", "fileId", "active", "signedOn", "startsOn", "endsOn", "notes"] as const) if (key in patch) Object.assign(set, { [key]: data[key] });
   if (set.url && !("fileId" in patch)) set.fileId = null;
   if (set.fileId && !("url" in patch)) set.url = null;
   const after = { ...before, ...set };

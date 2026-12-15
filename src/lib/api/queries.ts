@@ -371,6 +371,7 @@ export async function clientContracts(clientId: string, f: { productLine?: Produ
     productLine: r.productLine,
     name: r.name,
     active: r.active,
+    signedOn: r.signedOn,
     startsOn: r.startsOn,
     endsOn: r.endsOn,
     notes: r.notes,

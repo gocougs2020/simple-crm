@@ -31,6 +31,7 @@ import type {
 import type { BillingStatus } from "@/lib/stripe/rules";
 import type { FilterConditions } from "@/lib/crm/filter-fields";
 import type { ProductFamily } from "@/lib/product-rules";
+import type { ContractImportConfidence, ContractImportStatus } from "@/lib/contract-import-rules";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
@@ -852,6 +853,8 @@ export const clientContracts = pgTable(
     /** The uploaded contract, when it's a file. The file is also on the client's Files. */
     fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
     active: boolean("active").notNull().default(true),
+    /** When it was signed: the last signature on it, as read from the document or entered by hand. */
+    signedOn: date("signed_on"),
     startsOn: date("starts_on"),
     endsOn: date("ends_on"),
     notes: text("notes"),
@@ -860,6 +863,48 @@ export const clientContracts = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("client_contracts_client_idx").on(t.clientId, t.productLine)],
+);
+
+/**
+ * Contracts uploaded in bulk (Clients → Import contracts), one row per file,
+ * waiting to be added to a client. A model reads each file once and suggests
+ * the client, product line, name and dates (src/lib/contract-import.ts);
+ * a teammate checks the suggestion, changes what's wrong and adds it, which
+ * makes an ordinary `client_contracts` row. Nothing is added to a client
+ * without a teammate saying so.
+ */
+export const contractImports = pgTable(
+  "contract_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id, { onDelete: "cascade" }),
+    status: text("status").$type<ContractImportStatus>().notNull().default("queued"),
+    /** Claims the read, so two workers don't both pay for one file. */
+    readStartedAt: timestamp("read_started_at", { withTimezone: true }),
+    /** Why reading failed, in a sentence. */
+    error: text("error"),
+    /** The suggestion, which the teammate can change before adding it. */
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    productLine: text("product_line").$type<ProductFamily>(),
+    name: text("name"),
+    signedOn: date("signed_on"),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+    active: boolean("active").notNull().default(true),
+    notes: text("notes"),
+    /** How sure the model was of the client: high, medium or low. */
+    confidence: text("confidence").$type<ContractImportConfidence>(),
+    /** Who the document names and why that client was picked, as the model put it. */
+    reason: text("reason"),
+    /** The contract it became, once added. */
+    contractId: uuid("contract_id").references(() => clientContracts.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("contract_imports_file_idx").on(t.fileId), index("contract_imports_status_idx").on(t.status, t.createdAt)],
 );
 
 /**

@@ -473,6 +473,7 @@ export async function contractsOf(clientId: string) {
     /** It was an uploaded file, and the file has since been deleted. */
     fileMissing: !r.url && !(r.fileId && fileName && !fileDeletedAt),
     active: r.active,
+    signedOn: r.signedOn,
     startsOn: r.startsOn,
     endsOn: r.endsOn,
     notes: r.notes,
