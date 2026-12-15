@@ -136,6 +136,8 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread 
   const [shown, setShown] = useState(lines);
   const [pending, start] = useTransition();
   const [viewing, setViewing] = useState<ProductFamily | null>(null);
+  // Lines the client isn't on any more still show while they have contracts (an imported past contract, a line taken off).
+  const rows = [...shown, ...productFamilies.filter((f) => !shown.includes(f) && contracts.some((c) => c.productLine === f))];
   // Fresh server data (after a save, a sync or a teammate's edit) wins.
   const [prev, setPrev] = useState(lines);
   if (prev !== lines) {
@@ -185,19 +187,22 @@ export function ProductLinesCard({ clientId, lines, contracts, upcoming, unread 
             );
           })}
         </div>
-      ) : shown.length ? (
+      ) : rows.length ? (
         <ul className="divide-y divide-line">
-          {shown.map((f) => {
+          {rows.map((f) => {
             const count = contracts.filter((c) => c.productLine === f).length;
+            const current = shown.includes(f);
             return (
               <li key={f} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[12.5px] first:pt-1 last:pb-0">
                 <span className={clsx(badge, lineTones[f])}>{f}</span>
-                {upcoming === null ? null : (
+                {!current ? (
+                  <span className="min-w-0 flex-1 text-faint">Not a current product</span>
+                ) : upcoming === null ? null : (
                   <span className="flex min-w-0 flex-1 items-center">{upcoming === undefined ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-sunken align-middle" role="status" aria-label="Checking Stripe" /> : <NextCharge charge={upcoming[f]} unread={unread} />}</span>
                 )}
                 {count ? (
                   <button type="button" onClick={() => setViewing(f)} className={contractLink} aria-label={`View ${f} contract${count > 1 ? `s (${count})` : ""}`}>
-                    View contract
+                    {count > 1 ? `View ${count} contracts` : "View contract"}
                   </button>
                 ) : canEdit ? (
                   <button type="button" onClick={() => setViewing(f)} className={contractLink} aria-label={`Add a ${f} contract`}>

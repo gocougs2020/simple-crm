@@ -213,6 +213,7 @@ export const Contract = z
     productLine: z.enum(productFamilies).describe("The product line the contract is for."),
     name: z.string(),
     active: z.boolean().describe("Whether the team marks the contract as in force. Set by hand, so it can be out of date."),
+    signedOn: day.nullable().describe("When it was signed: the last signature on it."),
     startsOn: day.nullable(),
     endsOn: day.nullable(),
     notes: z.string().nullable().describe("What the team wrote about it: term, renewal, anything worth knowing."),

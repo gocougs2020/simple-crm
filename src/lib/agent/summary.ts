@@ -217,7 +217,7 @@ export async function recordContext(entity: SummaryEntity, id: string): Promise<
           "Contracts go out of date, and clients pause and come back without signing again. Go by the billing. Only mention a contract when it differs from the billing in a way worth knowing.",
           ...contracts.slice(0, 8).map((c) =>
             [
-              `${c.productLine}: ${c.name} (${c.active ? "active" : "inactive"}${c.startsOn ? `, starts ${c.startsOn}` : ""}${c.endsOn ? `, ends ${c.endsOn}` : ""})`,
+              `${c.productLine}: ${c.name} (${c.active ? "active" : "inactive"}${c.signedOn ? `, signed ${c.signedOn}` : ""}${c.startsOn ? `, starts ${c.startsOn}` : ""}${c.endsOn ? `, ends ${c.endsOn}` : ""})`,
               c.notes ? `notes: ${c.notes.replace(/\s+/g, " ").slice(0, 300)}` : null,
               c.file?.keyFacts ? `terms: ${c.file.keyFacts.replace(/\s+/g, " ").slice(0, 600)}` : c.file?.description ? `about: ${c.file.description.replace(/\s+/g, " ").slice(0, 300)}` : c.url ? "a link; its text isn't in the CRM" : null,
             ]

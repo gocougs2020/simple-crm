@@ -144,7 +144,11 @@ export function ContractsDialog({ clientId, line, lines, contracts, onClose }: {
                             ) : (
                               <p className="rounded-lg border border-warning-border bg-warning-surface px-3 py-2.5 text-[13px] text-warning">The uploaded file was deleted.{canEdit ? " Edit the contract to upload it again or add a link." : ""}</p>
                             )}
-                            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
+                            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px] sm:grid-cols-3">
+                              <div>
+                                <dt className="text-muted">Signed</dt>
+                                <dd className="text-primary">{c.signedOn ? formatDateOnly(c.signedOn, tz) : "Not set"}</dd>
+                              </div>
                               <div>
                                 <dt className="text-muted">Starts</dt>
                                 <dd className="text-primary">{c.startsOn ? formatDateOnly(c.startsOn, tz) : "Not set"}</dd>
@@ -154,7 +158,7 @@ export function ContractsDialog({ clientId, line, lines, contracts, onClose }: {
                                 <dd className="text-primary">{c.endsOn ? formatDateOnly(c.endsOn, tz) : "Not set"}</dd>
                               </div>
                               {c.notes ? (
-                                <div className="col-span-2">
+                                <div className="col-span-2 sm:col-span-3">
                                   <dt className="text-muted">Notes</dt>
                                   <dd className="whitespace-pre-line text-primary">{c.notes}</dd>
                                 </div>
@@ -199,6 +203,7 @@ function ContractForm({ clientId, line, contract, onCancel, onSaved }: { clientI
   const [file, setFile] = useState<File | null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [active, setActive] = useState(contract?.active ?? true);
+  const [signedOn, setSignedOn] = useState(contract?.signedOn ?? "");
   const [startsOn, setStartsOn] = useState(contract?.startsOn ?? "");
   const [endsOn, setEndsOn] = useState(contract?.endsOn ?? "");
   const [notes, setNotes] = useState(contract?.notes ?? "");
@@ -224,7 +229,7 @@ function ContractForm({ clientId, line, contract, onCancel, onSaved }: { clientI
         setPct(null);
       } else if (kept) from = { url: null, fileId: kept.id };
       else return void toast.error("Choose the contract to upload.");
-      const fields = { name, ...from, active, startsOn: startsOn || null, endsOn: endsOn || null, notes: notes || null };
+      const fields = { name, ...from, active, signedOn: signedOn || null, startsOn: startsOn || null, endsOn: endsOn || null, notes: notes || null };
       if (contract) {
         const r = await updateClientContract(contract.id, fields);
         if (!r.ok) return void toast.error(r.error);
@@ -254,11 +259,11 @@ function ContractForm({ clientId, line, contract, onCancel, onSaved }: { clientI
         </>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name" className="sm:col-span-2">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Name" className="sm:col-span-3">
           {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="Services agreement 2026" maxLength={160} />}
         </Field>
-        <div className="flex flex-col gap-1.5 sm:col-span-2">
+        <div className="flex flex-col gap-1.5 sm:col-span-3">
           <span className="text-label" id="contract-source">
             Contract
           </span>
@@ -291,16 +296,19 @@ function ContractForm({ clientId, line, contract, onCancel, onSaved }: { clientI
           )}
           <p className="text-fine">{source === "link" ? "Paste the link to the contract, like a Dropbox share link." : "The file is also added to this client's files."}</p>
         </div>
+        <Field label="Signed" optional>
+          {(p) => <Input {...p} type="date" value={signedOn} onChange={(e) => setSignedOn(e.target.value)} />}
+        </Field>
         <Field label="Starts" optional>
           {(p) => <Input {...p} type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />}
         </Field>
         <Field label="Ends" optional>
           {(p) => <Input {...p} type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />}
         </Field>
-        <Field label="Notes" optional className="sm:col-span-2">
+        <Field label="Notes" optional className="sm:col-span-3">
           {(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Term, renewal, anything worth knowing at a glance" />}
         </Field>
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-3">
           <Switch checked={active} onChange={setActive} label={active ? "Active: this contract is in force" : "Inactive: this contract isn't in force"} />
         </div>
       </div>

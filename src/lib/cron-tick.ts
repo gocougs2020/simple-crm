@@ -9,6 +9,7 @@ import { pruneDaily } from "@/lib/daily-prune";
 import { getResend } from "@/lib/email";
 import { runDueCampaigns, STALE_SEND_MS } from "@/lib/email/campaigns";
 import { syncAllInboxes } from "@/lib/email/inbox";
+import { readImportBacklog } from "@/lib/contract-import";
 import { describeBacklog } from "@/lib/file-describe";
 import { retryReplies } from "@/lib/forwarding/inbound";
 import { microsoftConfigured } from "@/lib/microsoft/config";
@@ -27,13 +28,13 @@ const PRUNE_SLOT = 9 * 60;
 /** Which quarter hour of the UTC day a time falls in, in minutes (the crons fire at :00, :15, :30, :45). */
 export const quarterHour = (now: Date) => (Math.round((now.getUTCHours() * 60 + now.getUTCMinutes()) / 15) * 15) % (24 * 60);
 
-type Due = { campaigns: boolean; jobs: boolean; runs: boolean; files: boolean; replies: boolean; timed: boolean; devices: boolean; digests: boolean; tz: string | null };
+type Due = { campaigns: boolean; jobs: boolean; runs: boolean; files: boolean; contracts: boolean; replies: boolean; timed: boolean; devices: boolean; digests: boolean; tz: string | null };
 
 /**
  * Whether anything is waiting, for each job, in one statement, so a quarter
  * hour with nothing to do costs one query and no writes. Each condition is
  * the one its job selects on (runDueCampaigns, runDueJobs, sweepRuns,
- * describeBacklog and embedBacklog, retryReplies, sendDueNotifications,
+ * describeBacklog and embedBacklog, readImportBacklog, retryReplies, sendDueNotifications,
  * sendAgendaEmails); the job checks again itself.
  */
 export async function whatIsDue(now = new Date()): Promise<Due> {
@@ -43,11 +44,16 @@ export async function whatIsDue(now = new Date()): Promise<Due> {
   const files = aiFeatures().files
     ? sql`exists (select 1 from ${f} where ${f.deletedAt} is null and ((${f.describeStatus} is null and ${f.descriptionBy} is null and (${f.describeStartedAt} is null or ${f.describeStartedAt} < now() - interval '5 minutes')) or (${f.description} is not null and ${f.embedding} is null)))`
     : sql`false`;
+  const ci = schema.contractImports;
+  const contracts = aiFeatures().files
+    ? sql`exists (select 1 from ${ci} where ${ci.status} = 'queued' or (${ci.status} = 'reading' and ${ci.readStartedAt} < now() - interval '5 minutes'))`
+    : sql`false`;
   const result = await db.execute(sql`select
     exists (select 1 from ${c} where (${c.status} = 'scheduled' and ${c.scheduledAt} <= ${now}) or (${c.status} = 'sending' and ${c.updatedAt} < ${new Date(now.getTime() - STALE_SEND_MS)})) as campaigns,
     exists (select 1 from ${j} where ${j.scope} = 'personal' and ${j.enabled} and ${j.nextRunAt} <= ${now}) as jobs,
     exists (select 1 from ${r} where ${r.status} = 'queued' or (${r.status} = 'running' and ${r.startedAt} < ${tooLong})) as runs,
     ${files} as files,
+    ${contracts} as contracts,
     exists (select 1 from ${fw} join ${r} on ${r.id} = ${fw.runId} join ${u} on ${u.id} = ${fw.userId} where ${fw.status} in ('answered', 'failed') and ${fw.repliedAt} is null and ${r.status} in ('done', 'failed', 'cancelled') and ${fw.receivedAt} >= ${new Date(now.getTime() - 86_400_000)} and ${u.deactivatedAt} is null) as replies,
     exists (select 1 from ${a} where ${a.completedAt} is null and ${a.dueHasTime} and ${a.assigneeId} is not null and ${a.dueAt} > ${new Date(now.getTime() - GRACE_MS)} and ${a.dueAt} <= ${new Date(now.getTime() + LEAD_MS)}) as timed,
     exists (select 1 from ${s}) as devices,
@@ -96,5 +102,7 @@ export async function tick(now = new Date()) {
   // Every quarter hour: it only writes what changed, and the database is awake for the check above anyway.
   await step("inbox", !!getResend(), () => syncAllInboxes(25));
   await step("microsoft", microsoftConfigured() && microsoftSlotDue(now), () => syncAllMailboxes({ budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) }));
+  // Last, and only as many reads as fit in the time left: a backlog of contracts never holds up mail or cuts a read off.
+  await step("contractImports", due.contracts, () => readImportBacklog({ budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) }));
   return { at: now.toISOString(), due, ran };
 }
