@@ -9,7 +9,7 @@ import { recordsFor } from "@/lib/crm/files";
 import { addClientContract } from "@/lib/crm/service/contracts";
 import { createFolder, deleteFile, setFileRecords } from "@/lib/crm/service/files";
 import { readImportSoon } from "@/lib/contract-import";
-import { CONTRACTS_FOLDER, MAX_IMPORT_FILES, missingForAdd, nameFromFile, type ContractImportStatus } from "@/lib/contract-import-rules";
+import { CONTRACTS_FOLDER, isReading, MAX_IMPORT_FILES, missingForAdd, nameFromFile, type ContractImportStatus } from "@/lib/contract-import-rules";
 import { ActionError, ForbiddenError, NotFoundError } from "@/lib/errors";
 
 export type { ContractImportPatch };
@@ -48,8 +48,9 @@ export async function queueContractImports(a: Actor, fileIds: string[]) {
   assertCan(a, "records:write");
   const ids = z.array(id).min(1).max(MAX_IMPORT_FILES, `Import ${MAX_IMPORT_FILES} contracts at a time at most.`).parse(fileIds);
   const db = await getDb();
-  const found = await db.select({ id: files.id, name: files.name }).from(files).where(and(inArray(files.id, ids), isNull(files.deletedAt)));
-  if (!found.length) throw new NotFoundError("Those files were removed. Upload them again.");
+  // Only files this teammate uploaded: an import can't pick up someone else's file and attach it to a client.
+  const found = await db.select({ id: files.id, name: files.name, uploadedBy: files.uploadedBy }).from(files).where(and(inArray(files.id, ids), isNull(files.deletedAt))).then((rows) => rows.filter((f) => f.uploadedBy === actorUserId(a)));
+  if (!found.length) throw new NotFoundError("Those files weren't found. Upload them again.");
   // Without a model there's nothing to read: each waits as a blank suggestion to fill in by hand.
   const reading = aiFeatures().files;
   const rows = await db
@@ -74,7 +75,7 @@ export async function updateContractImport(a: Actor, importId: string, patch: Co
   const data = contractImportPatch.parse(patch);
   const row = await load(importId);
   if (row.status === "added") throw new ActionError("This contract was already added. Change it on the client.");
-  if (row.status === "queued") throw new ActionError("This contract is still being read. Try again in a moment.");
+  if (isReading(row.status)) throw new ActionError("This contract is still being read. Try again in a moment.");
   const set: Partial<typeof contractImports.$inferInsert> = {};
   for (const key of Object.keys(contractImportPatch.shape) as (keyof typeof data)[]) if (key in patch) Object.assign(set, { [key]: data[key] ?? null });
   if ("active" in set && set.active == null) delete set.active;
@@ -103,7 +104,7 @@ export async function addContractImport(a: Actor, importId: string) {
   assertCan(a, "records:write");
   const row = await load(importId);
   if (row.status === "added") throw new ActionError("This contract was already added.");
-  if (row.status === "queued") throw new ActionError("This contract is still being read. Try again in a moment.");
+  if (isReading(row.status)) throw new ActionError("This contract is still being read. Try again in a moment.");
   const missing = missingForAdd(row);
   if (missing) throw new ActionError(missing);
   const db = await getDb();
@@ -157,6 +158,7 @@ export async function retryContractImport(a: Actor, importId: string) {
   assertCan(a, "records:write");
   const row = await load(importId);
   if (row.status === "added") throw new ActionError("This contract was already added.");
+  if (row.status === "reading") throw new ActionError("This contract is being read now. Wait for it to finish.");
   if (!aiFeatures().files) throw new ActionError("Reading contracts needs AI, which isn't set up on this deployment. Fill in the details by hand.");
   const db = await getDb();
   await db.update(contractImports).set({ status: "queued", error: null, readStartedAt: null, updatedAt: new Date() }).where(eq(contractImports.id, row.id));

@@ -46,7 +46,7 @@ export async function whatIsDue(now = new Date()): Promise<Due> {
     : sql`false`;
   const ci = schema.contractImports;
   const contracts = aiFeatures().files
-    ? sql`exists (select 1 from ${ci} where ${ci.status} = 'queued' and (${ci.readStartedAt} is null or ${ci.readStartedAt} < now() - interval '5 minutes'))`
+    ? sql`exists (select 1 from ${ci} where ${ci.status} = 'queued' or (${ci.status} = 'reading' and ${ci.readStartedAt} < now() - interval '5 minutes'))`
     : sql`false`;
   const result = await db.execute(sql`select
     exists (select 1 from ${c} where (${c.status} = 'scheduled' and ${c.scheduledAt} <= ${now}) or (${c.status} = 'sending' and ${c.updatedAt} < ${new Date(now.getTime() - STALE_SEND_MS)})) as campaigns,

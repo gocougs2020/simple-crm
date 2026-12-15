@@ -7,8 +7,8 @@ import { productFamilies, productFamily, type ProductFamily } from "@/lib/produc
  * suggestion before a contract is added to a client.
  */
 
-/** queued: waiting to be read. ready: read, waiting for a teammate. failed: couldn't be read. added: on a client now. */
-export const contractImportStatuses = ["queued", "ready", "failed", "added"] as const;
+/** queued: waiting to be read. reading: with the model now. ready: read, waiting for a teammate. failed: couldn't be read. added: on a client now. */
+export const contractImportStatuses = ["queued", "reading", "ready", "failed", "added"] as const;
 export type ContractImportStatus = (typeof contractImportStatuses)[number];
 
 export const contractImportConfidences = ["high", "medium", "low"] as const;
@@ -27,6 +27,9 @@ export const CONTRACTS_FOLDER = "Contracts";
 /** What can be read for its contract terms: PDFs, Word files, text and pictures of a page. */
 export const IMPORT_ACCEPT = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp";
 const importable = /\.(pdf|docx|txt|md|png|jpe?g|webp)$/i;
+
+/** Still waiting on the model: nothing can change it until the read is done. */
+export const isReading = (status: string) => status === "queued" || status === "reading";
 
 /** Why a file can't go into a contract import, as a sentence, or null when it can. */
 export function importRefusal(name: string): string | null {

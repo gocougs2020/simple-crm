@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
-import { IMPORT_ACCEPT, importRefusal, MAX_IMPORT_FILES, missingForAdd } from "@/lib/contract-import-rules";
+import { IMPORT_ACCEPT, importRefusal, isReading, MAX_IMPORT_FILES, missingForAdd } from "@/lib/contract-import-rules";
 import type { ContractImportRow } from "@/lib/crm/service/contract-imports";
 import { formatBytes, formatDateOnly } from "@/lib/format";
 import { productFamilies, type ProductFamily } from "@/lib/product-rules";
@@ -33,7 +33,7 @@ type Progress = { done: number; total: number; failed: number };
 const sure = (r: ContractImportRow) => r.status === "ready" && r.confidence === "high" && !missingForAdd(r);
 
 /** Order on the review list: what needs a look first, what's still being read last. */
-const rank = (r: ContractImportRow) => (r.status === "queued" ? 4 : r.status === "failed" ? 0 : missingForAdd(r) || r.confidence === "low" ? 1 : r.confidence === "medium" ? 2 : 3);
+const rank = (r: ContractImportRow) => (isReading(r.status) ? 4 : r.status === "failed" ? 0 : missingForAdd(r) || r.confidence === "low" ? 1 : r.confidence === "medium" ? 2 : 3);
 
 /**
  * Clients → Import contracts. Drop in any number of signed contracts; each
@@ -52,7 +52,7 @@ export function ContractImportView({ rows, reading }: { rows: ContractImportRow[
 
   const review = useMemo(() => rows.filter((r) => r.status !== "added").sort((a, b) => rank(a) - rank(b) || a.file.name.localeCompare(b.file.name)), [rows]);
   const added = useMemo(() => rows.filter((r) => r.status === "added"), [rows]);
-  const readingNow = review.filter((r) => r.status === "queued").length;
+  const readingNow = review.filter((r) => isReading(r.status)).length;
   const ready = review.filter(sure);
 
   // While contracts are being read, check back for their suggestions.
@@ -227,7 +227,7 @@ export function ContractImportView({ rows, reading }: { rows: ContractImportRow[
             <ul className="flex flex-col gap-3">
               {review.map((r) => (
                 // Remounted when its read finishes, so the form starts from the suggestion.
-                <ImportRow key={`${r.id}:${r.status}`} row={r} canEdit={canEdit} />
+                <ImportRow key={`${r.id}:${isReading(r.status) ? "reading" : r.status}`} row={r} canEdit={canEdit} />
               ))}
             </ul>
           ) : (
@@ -261,7 +261,7 @@ function ImportRow({ row, canEdit }: { row: ContractImportRow; canEdit: boolean 
   const [notes, setNotes] = useState(row.notes ?? "");
   const [active, setActive] = useState(row.active);
   const [pending, start] = useTransition();
-  const readingNow = row.status === "queued";
+  const readingNow = isReading(row.status);
   const locked = !canEdit || readingNow;
   const missing = missingForAdd({ clientId: client && "record" in client ? client.record.id : null, productLine: productLine || null, name });
 

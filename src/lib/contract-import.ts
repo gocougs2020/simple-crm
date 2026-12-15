@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { generateText, Output, type UserContent } from "ai";
 import { z } from "zod";
@@ -80,12 +80,16 @@ export async function readContractImport(importId: string) {
   const now = new Date();
   const [row] = await db
     .update(contractImports)
-    // Marked failed up front: if reading takes the worker down, nothing picks it up again in a loop. Retry queues it again.
-    .set({ readStartedAt: now, status: "failed", error: "Reading this file was cut off. Try again.", updatedAt: now })
-    .where(and(eq(contractImports.id, importId), eq(contractImports.status, "queued"), or(isNull(contractImports.readStartedAt), lt(contractImports.readStartedAt, new Date(now.getTime() - CLAIM_MS)))))
+    // If reading takes the worker down, the row stays "reading" and the cron marks it failed after a while: it isn't retried in a loop. Read again queues it once more.
+    .set({ readStartedAt: now, status: "reading", error: null, updatedAt: now })
+    .where(and(eq(contractImports.id, importId), eq(contractImports.status, "queued")))
     .returning();
   if (!row) return;
-  const fail = (error: string) => db.update(contractImports).set({ status: "failed", error, readStartedAt: null, updatedAt: new Date() }).where(eq(contractImports.id, row.id));
+  const fail = (error: string) =>
+    db
+      .update(contractImports)
+      .set({ status: "failed", error, readStartedAt: null, updatedAt: new Date() })
+      .where(and(eq(contractImports.id, row.id), eq(contractImports.status, "reading")));
 
   const [f] = await db.select().from(files).where(eq(files.id, row.fileId));
   if (!f || f.deletedAt) return void (await fail("The file was deleted. Upload it again."));
@@ -119,7 +123,7 @@ export async function readContractImport(importId: string) {
     await db
       .update(contractImports)
       .set({ ...s, status: "ready", error: null, readStartedAt: null, updatedAt: new Date() })
-      .where(and(eq(contractImports.id, row.id), eq(contractImports.status, "failed")));
+      .where(and(eq(contractImports.id, row.id), eq(contractImports.status, "reading")));
   } catch (err) {
     console.error("[contract-import] read", row.id, err);
     await fail("This file couldn't be read. Try again, or fill in the details by hand.");
@@ -136,14 +140,22 @@ export function readImportSoon(importId: string) {
   }
 }
 
-/** Imports still waiting to be read (their read never started, or was lost), oldest first. The cron calls this a few at a time. */
+/**
+ * The cron's sweep: a read cut off partway (the worker went down) is marked
+ * failed, and imports whose read never started are read, oldest first, a few
+ * at a time.
+ */
 export async function readImportBacklog(limit = 10) {
   if (!aiFeatures().files) return { read: 0 };
   const db = await getDb();
+  await db
+    .update(contractImports)
+    .set({ status: "failed", error: "Reading this file was cut off. Try again.", readStartedAt: null, updatedAt: new Date() })
+    .where(and(eq(contractImports.status, "reading"), lt(contractImports.readStartedAt, new Date(Date.now() - CLAIM_MS))));
   const rows = await db
     .select({ id: contractImports.id })
     .from(contractImports)
-    .where(and(eq(contractImports.status, "queued"), or(isNull(contractImports.readStartedAt), lt(contractImports.readStartedAt, sql`now() - interval '5 minutes'`))))
+    .where(eq(contractImports.status, "queued"))
     .orderBy(asc(contractImports.createdAt))
     .limit(limit);
   for (const r of rows) await readContractImport(r.id).catch((err) => console.error("[contract-import] read", r.id, err));
