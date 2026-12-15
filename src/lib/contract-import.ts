@@ -24,6 +24,8 @@ import { productFamilies } from "@/lib/product-rules";
 
 const { contractImports, files, clients, people, organizations } = schema;
 const CLAIM_MS = 5 * 60_000;
+/** The longest one read may take. The cron starts a read only when this much of its time is left. */
+export const READ_TIMEOUT_MS = 120_000;
 
 const answer = z.object({
   clientRef: z.string().nullable(),
@@ -116,7 +118,7 @@ export async function readContractImport(importId: string) {
       output: Output.object({ schema: answer }),
       maxOutputTokens: 4_000,
       maxRetries: 1,
-      abortSignal: AbortSignal.timeout(120_000),
+      abortSignal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
     if (!output) return void (await fail("The model didn't answer. Try again."));
     const s = cleanReading(output, refs, f.name, today());
@@ -143,9 +145,12 @@ export function readImportSoon(importId: string) {
 /**
  * The cron's sweep: a read cut off partway (the worker went down) is marked
  * failed, and imports whose read never started are read, oldest first, a few
- * at a time.
+ * at a time. A read starts only while a whole one still fits in `budgetMs`,
+ * so the cron never runs past its limit and cuts one off; the rest wait for
+ * the next quarter hour.
  */
-export async function readImportBacklog(limit = 10) {
+export async function readImportBacklog({ limit = 5, budgetMs }: { limit?: number; budgetMs: number }) {
+  const started = Date.now();
   if (!aiFeatures().files) return { read: 0 };
   const db = await getDb();
   await db
@@ -158,6 +163,11 @@ export async function readImportBacklog(limit = 10) {
     .where(eq(contractImports.status, "queued"))
     .orderBy(asc(contractImports.createdAt))
     .limit(limit);
-  for (const r of rows) await readContractImport(r.id).catch((err) => console.error("[contract-import] read", r.id, err));
-  return { read: rows.length };
+  let read = 0;
+  for (const r of rows) {
+    if (Date.now() - started + READ_TIMEOUT_MS > budgetMs) break;
+    await readContractImport(r.id).catch((err) => console.error("[contract-import] read", r.id, err));
+    read++;
+  }
+  return { read, left: rows.length - read };
 }

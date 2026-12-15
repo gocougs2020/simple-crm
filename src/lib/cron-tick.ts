@@ -99,9 +99,10 @@ export async function tick(now = new Date()) {
   await step("runs", background && due.runs, () => sweepRuns(now));
   await step("forwardReplies", due.replies, () => retryReplies(now));
   await step("files", due.files, () => describeBacklog());
-  await step("contractImports", due.contracts, () => readImportBacklog());
   // Every quarter hour: it only writes what changed, and the database is awake for the check above anyway.
   await step("inbox", !!getResend(), () => syncAllInboxes(25));
   await step("microsoft", microsoftConfigured() && microsoftSlotDue(now), () => syncAllMailboxes({ budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) }));
+  // Last, and only as many reads as fit in the time left: a backlog of contracts never holds up mail or cuts a read off.
+  await step("contractImports", due.contracts, () => readImportBacklog({ budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) }));
   return { at: now.toISOString(), due, ran };
 }
