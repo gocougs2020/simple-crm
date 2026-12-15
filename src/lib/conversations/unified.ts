@@ -29,14 +29,15 @@ type MailFolder = (typeof mailFolders)[number];
 const isFolder = (f: ConversationFilter): f is MailFolder => (mailFolders as readonly string[]).includes(f);
 
 /**
- * `p_<person id>`; `c_<client id>` for everyone at a client together; or for
+ * `p_<person id>`; `c_<client id>` or `o_<organization id>` for everyone at a
+ * client or an organization together; or for
  * someone not in the CRM `t_<text conversation id>` / `e_<email conversation id>`.
  */
-type Kind = "p" | "c" | "t" | "e";
+type Kind = "p" | "c" | "o" | "t" | "e";
 export type ConversationKey = `${Kind}_${string}`;
 
 export function parseKey(raw: string | undefined): { kind: Kind; id: string } | null {
-  const m = /^([pcte])_([0-9a-f-]{36})$/i.exec(raw ?? "");
+  const m = /^([pcote])_([0-9a-f-]{36})$/i.exec(raw ?? "");
   return m ? { kind: m[1] as Kind, id: m[2]! } : null;
 }
 
@@ -229,6 +230,8 @@ export type OpenConversation = {
   contacts: ConversationContact[];
   /** Set when it's the combined conversation with a client's people. */
   client: { id: string; name: string } | null;
+  /** Set when it's the combined conversation with an organization's people. */
+  organization: { id: string; name: string } | null;
   /** Not in the CRM: the number or address, and the one conversation it is. */
   unknown: { phone?: string; email?: string; textThreadId?: string; canText?: boolean; via: string } | null;
   /** One email conversation on its own (not on a person, or filed in a folder): what can be filed or linked. */
@@ -266,6 +269,7 @@ const ITEMS = 300;
 export async function getConversation(key: { kind: Kind; id: string }, userId: string): Promise<OpenConversation | null> {
   if (key.kind === "p") return personConversation(key.id, userId);
   if (key.kind === "c") return clientConversation(key.id, userId);
+  if (key.kind === "o") return organizationConversation(key.id, userId);
   if (key.kind === "t") return unknownTexts(key.id, userId);
   return mailConversation(key.id, userId);
 }
@@ -384,6 +388,7 @@ async function personConversation(personId: string, userId: string): Promise<Ope
     name: person.name,
     contacts: [toContact(person)],
     client: null,
+    organization: null,
     unknown: null,
     mail: null,
     personId: person.id,
@@ -417,11 +422,54 @@ async function clientConversation(clientId: string, userId: string): Promise<Ope
     name: client.name,
     contacts: contacts.map(toContact),
     client: { id: client.id, name: client.name },
+    organization: null,
     unknown: null,
     mail: null,
     personId: null,
     organizationId: client.organizationId,
     // Each conversation underneath is its person's owner's to read; the server holds that line when this marks them.
+    readState: readStateFor({ read: threads.read, ownerId: null }, userId),
+    ...threads,
+    items,
+  };
+}
+
+/**
+ * Everyone at an organization in one thread: the texts, emails and calls on
+ * the organization (its main line, and whatever was logged on its clients,
+ * which carries its id) and everything with its people, the same people as
+ * its People card.
+ */
+async function organizationConversation(organizationId: string, userId: string): Promise<OpenConversation | null> {
+  const db = await getDb();
+  const [org] = await db.select({ id: organizations.id, name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!org) return null;
+  const theirs = sql`(select p.id from people p where p.organization_id = ${organizationId} union select po.person_id from person_organizations po where po.organization_id = ${organizationId})`;
+  const [contacts, items, threads] = await Promise.all([
+    db
+      .select(contactColumns)
+      .from(people)
+      .leftJoin(organizations, eq(organizations.id, people.organizationId))
+      .where(and(sql`${people.id} in ${theirs}`, isNull(people.archivedAt)))
+      // Decision makers first, then by name, as on the organization's page.
+      .orderBy(desc(people.decisionMaker), asc(people.firstName))
+      .limit(100),
+    // A union of indexed lookups rather than an `or`, as for a client (client-activity.ts).
+    itemsWhere(sql`${activities.id} in (select a.id from activities a where a.organization_id = ${organizationId}
+      union select a.id from activities a where a.person_id in ${theirs}
+      union select ap.activity_id from activity_people ap where ap.person_id in ${theirs})`),
+    threadsWith(theirs),
+  ]);
+  return {
+    key: `o_${org.id}`,
+    name: org.name,
+    contacts: contacts.map(toContact),
+    client: null,
+    organization: { id: org.id, name: org.name },
+    unknown: null,
+    mail: null,
+    personId: null,
+    organizationId: org.id,
     readState: readStateFor({ read: threads.read, ownerId: null }, userId),
     ...threads,
     items,
@@ -438,6 +486,7 @@ async function unknownTexts(threadId: string, userId: string): Promise<OpenConve
     name: t.organizationName ?? formatPhone(t.remote),
     contacts: [],
     client: null,
+    organization: null,
     unknown: { phone: t.remote, textThreadId: t.id, canText: !!t.number, via: t.number ? `${t.number.label}, ${formatPhone(t.number.number)}` : "a deleted number" },
     mail: null,
     personId: null,
@@ -492,6 +541,7 @@ async function mailConversation(threadId: string, userId: string): Promise<OpenC
     name: row.personName ?? (from ? senderName(from) : (t.participants[0] ?? t.inboxAddress)),
     contacts: [],
     client: null,
+    organization: null,
     unknown: { email: from ? (/<([^>]+)>/.exec(from)?.[1] ?? from) : t.participants[0], via: t.inboxAddress },
     mail: { threadId: t.id, folder: t.folder, personId: t.personId },
     personId: t.personId,

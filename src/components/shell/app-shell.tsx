@@ -278,7 +278,7 @@ const phoneTabs: { href: string; label: string; icon: ComponentType<{ className?
   { href: "/", label: "Home", icon: HomeIcon, solid: HomeSolid },
   { href: "/clients", label: "Clients", icon: BriefcaseIcon, solid: BriefcaseSolid },
   { href: "/activities", label: "Activities", icon: CheckCircleIcon, solid: CheckCircleSolid },
-  { href: "/conversations", label: "Inbox", icon: ChatBubbleLeftRightIcon, solid: ConversationsSolid },
+  { href: "/conversations", label: "Convos", icon: ChatBubbleLeftRightIcon, solid: ConversationsSolid },
   { href: "/chat", label: "Chat", icon: ChatBubbleOvalLeftEllipsisIcon, solid: ChatSolid },
 ];
 

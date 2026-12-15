@@ -87,6 +87,9 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
 
   const counts = { text: 0, email: 0, call: 0 };
   for (const i of mine) counts[i.channel]++;
+  // Everyone at a client or an organization together, rather than one person.
+  const group = c.client ?? c.organization;
+  const groupWord = c.client ? "client" : "organization";
   const one = c.contacts.length === 1 ? c.contacts[0]! : null;
   const picked = c.contacts.find((p) => p.id === withId) ?? null;
   // Who the composer answers: the person picked, else whoever was last in touch, else the client's contact.
@@ -96,10 +99,10 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
   const href = c.client ? `/clients/${c.client.id}` : c.personId ? `/people/${c.personId}` : c.organizationId ? `/organizations/${c.organizationId}` : null;
   const sub = one
     ? [[one.title, one.organizationName].filter(Boolean).join(" at "), one.phone ? formatPhone(one.phone) : null, one.email].filter(Boolean).join(" · ") || "No phone or email on their record"
-    : c.client
+    : group
       ? c.contacts.length
-        ? `Everything with ${c.contacts.length} people at this client`
-        : "Nobody is on this client yet. Add a contact to start a conversation."
+        ? `Everything with ${c.contacts.length} people at this ${groupWord}`
+        : `Nobody is on this ${groupWord} yet. Add a person to start a conversation.`
       : `${c.mail?.personId ? "" : "Not in the CRM · "}${c.unknown?.phone ? "texted" : "emailed"} ${c.unknown?.via ?? ""}`;
   // The people who actually appear in it, for narrowing a client's thread.
   const speakers = shared ? c.contacts.filter((p) => c.items.some((i) => i.personId === p.id)) : [];
@@ -114,7 +117,7 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
               <ChevronLeftIcon className="size-5" />
             </button>
           ) : null}
-          <Avatar name={c.contacts.length || c.mail?.personId ? (picked?.name ?? c.name) : "#"} size="md" square={!!c.client && !picked} />
+          <Avatar name={c.contacts.length || c.mail?.personId ? (picked?.name ?? c.name) : "#"} size="md" square={!!group && !picked} />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-[15px] font-semibold text-primary">
               {href && !embedded ? (
@@ -126,9 +129,9 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
               )}
             </h2>
             <p className="truncate text-[12.5px] text-muted">{sub}</p>
-            {c.client ? null : <ReadNote state={c.readState} read={c.read} />}
+            {group ? null : <ReadNote state={c.readState} read={c.read} />}
           </div>
-          {target ? <CallButton variant="ghost" target={{ name: target.name, phone: target.phone, personId: target.id, clientId: c.client?.id }} /> : null}
+          {target ? <CallButton variant="ghost" target={{ name: target.name, phone: target.phone, personId: target.id, clientId: c.client?.id, organizationId: c.organization?.id }} /> : null}
           <ThreadMenu conversation={c} onClose={onClose} />
         </div>
         {speakers.length > 1 ? (
@@ -216,7 +219,7 @@ function ThreadMenu({ conversation: c, onClose }: { conversation: OpenConversati
     }, "Marked unread");
   const mail = canEdit ? c.mail : null;
   const move = (folder: "inbox" | "archive" | "spam" | "trash", message: string) => act(() => moveThread(mail!.threadId, folder), message);
-  const canUnread = c.readState.canChange && c.read && !c.client && !!(c.latestTextThread || c.latestMailThread);
+  const canUnread = c.readState.canChange && c.read && !c.client && !c.organization && !!(c.latestTextThread || c.latestMailThread);
   if (!canUnread && !mail) return null;
   return (
     <>
@@ -489,8 +492,8 @@ function useBlocked(c: OpenConversation, target: ConversationContact | null): Re
     const no = "Your role can read conversations but not answer them. Ask an admin for edit access.";
     return { text: no, email: no, call: no };
   }
-  if (c.client && !target) {
-    const no = "Nobody is on this client yet. Add a contact on the left to text, email or call them.";
+  if ((c.client || c.organization) && !target) {
+    const no = `Nobody is on this ${c.client ? "client" : "organization"} yet. Add a person on its page to text, email or call them.`;
     return { text: no, email: no, call: no };
   }
   return {
@@ -527,7 +530,7 @@ function Reply({ conversation: c, target, via, onTarget }: { conversation: OpenC
   const [pending, start] = useTransition();
   const first = target?.firstName ?? c.name;
   const segments = smsSegments(body);
-  const links = c.client ? { clientId: c.client.id } : { personId: target?.id };
+  const links = c.client ? { clientId: c.client.id } : c.organization ? { organizationId: c.organization.id } : { personId: target?.id };
 
   const send = () =>
     start(async () => {
@@ -604,10 +607,10 @@ function Reply({ conversation: c, target, via, onTarget }: { conversation: OpenC
           </p>
         </>
       ) : channel === "email" ? (
-        <EmailComposer links={links} recipient={{ personId: target!.id, name: target!.name, email: target!.email }} contacts={c.client ? c.contacts.map((p) => ({ personId: p.id, name: p.name, email: p.email })) : []} />
+        <EmailComposer links={links} recipient={{ personId: target!.id, name: target!.name, email: target!.email }} contacts={c.client || c.organization ? c.contacts.map((p) => ({ personId: p.id, name: p.name, email: p.email })) : []} />
       ) : (
         <div className="flex flex-wrap items-center gap-3 py-1">
-          <CallButton variant="primary" size="md" label={`Call ${first}`} target={{ name: target!.name, phone: target!.phone, personId: target!.id, clientId: c.client?.id }} />
+          <CallButton variant="primary" size="md" label={`Call ${first}`} target={{ name: target!.name, phone: target!.phone, personId: target!.id, clientId: c.client?.id, organizationId: c.organization?.id }} />
           <p className="text-[12.5px] text-muted">Rings {formatPhone(target!.phone)} from your browser. The call and your notes are saved here when you hang up.</p>
         </div>
       )}
