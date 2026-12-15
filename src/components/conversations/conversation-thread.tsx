@@ -25,6 +25,7 @@ import {
   PhoneXMarkIcon,
 } from "@heroicons/react/20/solid";
 import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
+import { deleteActivity } from "@/actions/activities";
 import { linkThread, markThreadRead, moveThread } from "@/actions/inbox";
 import { markTextThreadRead, openTextThread, replyToTextThread } from "@/actions/messages";
 import { sendTextMessage } from "@/actions/phone";
@@ -377,10 +378,23 @@ function previewOf(html: string | null) {
  * its subject and the first two lines; the whole card opens and closes it.
  */
 function EmailCard({ item, name, withName }: { item: ConversationItem; name: string; withName: string | null }) {
-  const { member } = useApp();
+  const { member, viewer, isAdmin, canEdit } = useApp();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [removing, startRemove] = useTransition();
   const out = item.direction === "outbound";
   const e = item.email!;
+  // Admins can take any email off the records; everyone else only one they sent (the server holds the same line).
+  const canRemove = canEdit && !!item.activityId && (isAdmin || item.userId === viewer.id);
+  const remove = () => {
+    if (!confirm("Remove this email? It comes off every record and conversation, for everyone, and can't be put back. The history notes that an email was removed, not what it said.")) return;
+    startRemove(async () => {
+      const r = await deleteActivity(item.activityId!);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success("Email removed");
+      router.refresh();
+    });
+  };
   const author = out ? member(item.userId) : undefined;
   const failed = e.delivery === "bounced" || e.delivery === "failed" || e.delivery === "suppressed" || e.delivery === "complained";
   const status = out ? (e.opened && !failed ? "Opened" : e.delivery ? deliveryLabel[e.delivery] : null) : null;
@@ -422,6 +436,12 @@ function EmailCard({ item, name, withName }: { item: ConversationItem; name: str
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 pb-2.5 text-[12px] empty:hidden">
           <RespondActions target={e.respond} />
+          {canRemove ? (
+            <button type="button" onClick={remove} disabled={removing} className="ml-auto flex items-center gap-1 rounded text-muted hover:text-error disabled:opacity-50">
+              <TrashIcon className="size-3.5" aria-hidden />
+              Remove
+            </button>
+          ) : null}
         </div>
       </article>
       <Meta item={item} out={out} who={out ? (author?.name ?? "A teammate") : name} status={status} failed={failed} />

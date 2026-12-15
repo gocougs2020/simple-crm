@@ -202,6 +202,8 @@ async function mailRows(userId: string, o: { q?: string; unreadOnly?: boolean; f
 /** One thing said: a text, an email or a call. */
 export type ConversationItem = {
   id: string;
+  /** The timeline entry behind it, when there is one: what Remove deletes. */
+  activityId: string | null;
   channel: Channel;
   direction: "inbound" | "outbound" | null;
   at: string;
@@ -325,7 +327,7 @@ async function itemsWhere(where: SQL): Promise<ConversationItem[]> {
     .orderBy(desc(activities.occurredAt))
     .limit(ITEMS);
   return rows.reverse().map((r) => {
-    const base = { id: r.id, direction: r.direction, at: r.at!.toISOString(), userId: r.userId, subject: r.subject, personId: r.personId, personName: r.personName, campaign: r.campaignId ? { name: r.campaignName } : null };
+    const base = { id: r.id, activityId: r.id, direction: r.direction, at: r.at!.toISOString(), userId: r.userId, subject: r.subject, personId: r.personId, personName: r.personName, campaign: r.campaignId ? { name: r.campaignName } : null };
     if (r.type === "text") return { ...base, channel: "text", html: null, text: { body: r.text?.body || textOf(r.body), status: r.text?.status ?? null, error: r.text?.error ?? null, media: r.text?.media?.length ?? 0 } };
     if (r.type === "call") return { ...base, channel: "call", html: r.body, call: { status: r.call?.status ?? null, seconds: r.call?.seconds ?? null, outcome: r.outcome, minutes: r.minutes } };
     return {
@@ -502,6 +504,7 @@ async function unknownTexts(threadId: string, userId: string): Promise<OpenConve
       .filter((m) => !m.deleted)
       .map((m) => ({
         id: m.id,
+        activityId: null,
         channel: "text",
         direction: m.direction,
         at: m.createdAt,
@@ -555,6 +558,7 @@ async function mailConversation(threadId: string, userId: string): Promise<OpenC
     textNumberId: null,
     items: messages.map(({ m, userId: author }) => ({
       id: m.id,
+      activityId: m.activityId,
       channel: "email",
       direction: m.direction,
       at: m.sentAt.toISOString(),
