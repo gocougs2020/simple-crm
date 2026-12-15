@@ -115,7 +115,7 @@ export function ConversationThread({ conversation: c, via, onBack, onClose, embe
         <div className="flex items-start gap-2.5">
           {onBack ? (
             <button type="button" onClick={onBack} className="-ml-1 rounded-md p-1 text-muted hover:bg-sunken hover:text-primary lg:hidden" aria-label="Back to conversations">
-              <ChevronLeftIcon className="size-5" />
+              <ChevronLeftIcon className="size-5" aria-hidden />
             </button>
           ) : null}
           <Avatar name={c.contacts.length || c.mail?.personId ? (picked?.name ?? c.name) : "#"} size="md" square={!!group && !picked} />
@@ -437,7 +437,7 @@ function EmailCard({ item, name, withName }: { item: ConversationItem; name: str
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 pb-2.5 text-[12px] empty:hidden">
           <RespondActions target={e.respond} />
           {canRemove ? (
-            <button type="button" onClick={remove} disabled={removing} className="ml-auto flex items-center gap-1 rounded text-muted hover:text-error disabled:opacity-50">
+            <button type="button" onClick={remove} disabled={removing} className="-my-1.5 ml-auto flex min-h-6 items-center gap-1 rounded px-1 py-1.5 text-muted hover:text-error disabled:opacity-50">
               <TrashIcon className="size-3.5" aria-hidden />
               Remove
             </button>
