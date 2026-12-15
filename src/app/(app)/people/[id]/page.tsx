@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { ChatBubbleLeftRightIcon } from "@heroicons/react/20/solid";
+import { Button } from "@/components/ui/button";
 import { currentRecordId } from "@/lib/crm/merged";
 import { Suspense } from "react";
 import { DynamicMarker } from "@/components/dynamic-marker";
@@ -69,7 +72,17 @@ async function Person({ params }: Pick<PageProps<"/people/[id]">, "params">) {
             {person.decisionMaker ? <span className="text-[12.5px] text-muted">{appConfig.records.keyContactLabel}</span> : null}
           </span>
         }
-        actions={<CallButton target={{ name, phone: person.phone, personId: id }} />}
+        actions={
+          <>
+            <Button size="sm" variant="outline" asChild>
+              <Link href={`/conversations?c=p_${id}`}>
+                <ChatBubbleLeftRightIcon />
+                Conversation
+              </Link>
+            </Button>
+            <CallButton target={{ name, phone: person.phone, personId: id }} />
+          </>
+        }
       />
       <RecordBody
         side={

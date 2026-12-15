@@ -12,7 +12,7 @@ import {
   CheckCircleIcon,
   Cog6ToothIcon,
   BriefcaseIcon,
-  EnvelopeIcon,
+  MegaphoneIcon,
   CreditCardIcon,
   FolderIcon,
   RectangleStackIcon,
@@ -53,14 +53,14 @@ import { canGoBackInApp, nextTrail } from "@/lib/back-trail";
 import { setBadges, useBadgeOverride } from "./badge-store";
 
 type Badge = { n: number; label: string; tone?: "error" };
-type NavItem = { href: string; label: string; icon: ComponentType<{ className?: string }>; badge?: (c: SidebarCounts) => Badge };
+type NavItem = { href: string; /** The section it lights up for, when that's wider than its own page. */ match?: string; label: string; icon: ComponentType<{ className?: string }>; badge?: (c: SidebarCounts) => Badge };
 
 /**
  * `counts` is a promise: the sidebar and page frame paint without waiting for
  * the badges, which fill in when the counts arrive.
  */
 export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>; children: ReactNode }) {
-  const { viewer, workspace, canEdit, services, comms } = useApp();
+  const { viewer, workspace, canEdit, services } = useApp();
   const pathname = usePathname();
   const [more, setMore] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- close the phone's More sheet after navigating
@@ -74,8 +74,9 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
     { href: "/", label: "Home", icon: HomeIcon },
     { href: "/clients", label: "Clients", icon: BriefcaseIcon },
     { href: "/activities", label: "Activities", icon: CheckCircleIcon, badge: activitiesBadge },
-    ...(comms.phone ? [{ href: "/messages", label: "Messages", icon: ChatBubbleLeftRightIcon, badge: (c: SidebarCounts) => ({ n: c.unreadTexts, label: "unread" }) }] : []),
-    { href: "/email", label: "Email", icon: EnvelopeIcon, badge: (c) => ({ n: c.unread, label: "unread" }) },
+    // Texts, email and calls with each person in one place; campaigns, audiences and templates stay under Email.
+    { href: "/conversations", label: "Conversations", icon: ChatBubbleLeftRightIcon, badge: (c) => ({ n: c.unread + c.unreadTexts, label: "unread" }) },
+    { href: "/email/campaigns", match: "/email", label: "Campaigns", icon: MegaphoneIcon },
     { href: "/people", label: "People", icon: UserIcon },
     { href: "/organizations", label: "Organizations", icon: BuildingOffice2Icon },
     { href: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
@@ -91,7 +92,7 @@ export function AppShell({ counts, children }: { counts: Promise<SidebarCounts>;
       badge: ({ chat }) => ({ n: chat.mentions || chat.unread, label: chat.mentions ? (chat.mentions === 1 ? "mention" : "mentions") : "unread", tone: chat.mentions ? "error" : undefined }),
     },
   ];
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(nav.find((n) => n.href === href)?.match ?? href));
   // On a phone the tab bar holds these; everything else is under More.
   const tabs = new Set(phoneTabs.map((t) => t.href));
   const rest = nav.filter((n) => !tabs.has(n.href));
