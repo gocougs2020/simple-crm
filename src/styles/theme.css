@@ -59,10 +59,10 @@
   --neutral-surface: #f4f4f5;
   --neutral-border: #e4e4e7;
 
-  /* A teammate "@" mentioned: the light blue behind their name, in the text box and in chat. */
+  /* A teammate or the agent "@" mentioned: the light blue behind their name, in the text box, in chat and in notes on a record's history. */
   --mention: #1e40af;
   --mention-surface: #dbeafe;
-  /* "@" you: your own name in a teammate's message, in yellow so it stands apart from other mentions. */
+  /* "@" you: your own name in a teammate's message or note, in yellow so it stands apart from other mentions. */
   --mention-me: #713f12;
   --mention-me-surface: #fde047;
 

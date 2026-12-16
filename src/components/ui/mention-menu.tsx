@@ -1,12 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { SparklesIcon } from "@heroicons/react/20/solid";
 import { appConfig } from "@/app.config";
 import { useApp } from "@/components/app-context";
 import { Avatar } from "@/components/ui/avatar";
-import { AGENT_MENTION_ID, agentMentionNames, EVERYONE_MENTION, EVERYONE_MENTION_ID, mentionOptions } from "@/lib/crm/mentions";
+import { AGENT_MENTION_ID, agentMentionNames, EVERYONE_MENTION, EVERYONE_MENTION_ID, highlightMentionsHtml, mentionAliases, mentionOptions } from "@/lib/crm/mentions";
 import type { TeamMember } from "@/lib/crm/context";
 
 /** Someone "@" can offer: what picking them puts in, and the names that mention them. `agent` marks the agent itself, `everyone` the whole team. */
@@ -46,6 +46,21 @@ export function useMentionOptions(): MentionOption[] {
     const teammates = mentionOptions(team, viewer.id);
     return [...(withAgent ? [agentOption()] : []), ...(teammates.length ? [everyoneOption(workspace.name)] : []), ...teammates];
   }, [team, viewer.id, withAgent, workspace.name]);
+}
+
+/**
+ * Shades the "@" mentions in a saved note or reply, as the team chat does:
+ * teammates and the agent in light blue, the viewer (and "@Everyone" in
+ * something someone else wrote) in yellow. Takes the note's sanitized HTML
+ * and who wrote it.
+ */
+export function useMentionHighlight(): (html: string, authorId?: string | null) => string {
+  const { team, viewer } = useApp();
+  const people = useMemo(
+    () => [...[...mentionAliases(team)].map(([id, aliases]) => ({ id, aliases })), { id: AGENT_MENTION_ID, aliases: agentMentionNames() }, { id: EVERYONE_MENTION_ID, aliases: [EVERYONE_MENTION] }],
+    [team],
+  );
+  return useCallback((html: string, authorId?: string | null) => highlightMentionsHtml(html, people, viewer.id, authorId), [people, viewer.id]);
 }
 
 /**

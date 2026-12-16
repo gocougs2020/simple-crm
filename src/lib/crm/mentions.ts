@@ -113,3 +113,72 @@ export function matchMentions<T extends { name: string; aliases?: readonly strin
     }),
   );
 }
+
+const named = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["nbsp", "\u00a0"]]);
+const entity = /&(#\d+|#x[0-9a-f]+|[a-z]+);/gi;
+
+/** A run of HTML text as the reader sees it, with where each character starts in the HTML (and its end last), so a match maps back to the raw text. */
+function decodeText(raw: string) {
+  let text = "";
+  const at: number[] = [];
+  let last = 0;
+  const plain = (to: number) => {
+    for (let i = last; i < to; i++) {
+      text += raw[i];
+      at.push(i);
+    }
+  };
+  for (const m of raw.matchAll(entity)) {
+    plain(m.index);
+    const name = m[1].toLowerCase();
+    const n = name.startsWith("#x") ? parseInt(name.slice(2), 16) : name.startsWith("#") ? Number(name.slice(1)) : NaN;
+    const ch = name.startsWith("#") ? (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "\uFFFD") : named.get(name);
+    if (ch === undefined) {
+      last = m.index;
+      plain(m.index + m[0].length);
+    } else {
+      for (let k = 0; k < ch.length; k++) at.push(m.index);
+      text += ch;
+    }
+    last = m.index + m[0].length;
+  }
+  plain(raw.length);
+  at.push(raw.length);
+  return { text, at };
+}
+
+/**
+ * A note's HTML with each "@Name" wrapped in `<span class="mention">`, the
+ * light blue the note editor and the team chat use, and `mention mention-me`
+ * (yellow) where it calls on `viewerId`: their own name, or "@Everyone" in
+ * something someone else wrote. Mentions inside links and code are left
+ * alone, and the text itself is untouched, so it's safe on sanitized HTML.
+ * For showing only: what's saved never carries the classes.
+ */
+export function highlightMentionsHtml(html: string, people: readonly { id: string; aliases: readonly string[] }[], viewerId: string, authorId?: string | null): string {
+  if (!html.includes("@") || !people.length) return html;
+  const out: string[] = [];
+  let skip = 0;
+  let last = 0;
+  const text = (raw: string) => {
+    if (skip || !raw.includes("@")) return out.push(raw);
+    const { text: shown, at } = decodeText(raw);
+    let from = 0;
+    for (const m of findMentions(shown, people)) {
+      const start = at[m.start];
+      const end = at[m.end];
+      const mine = m.id === viewerId || (m.id === EVERYONE_MENTION_ID && authorId !== viewerId);
+      out.push(raw.slice(from, start), `<span class="${mine ? "mention mention-me" : "mention"}">${raw.slice(start, end)}</span>`);
+      from = end;
+    }
+    out.push(raw.slice(from));
+  };
+  for (const m of html.matchAll(/<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)[^>]*>/g)) {
+    text(html.slice(last, m.index));
+    out.push(m[0]);
+    last = m.index + m[0].length;
+    if (/^(a|code|pre)$/i.test(m[2])) skip = Math.max(0, skip + (m[1] ? -1 : 1));
+  }
+  text(html.slice(last));
+  return out.join("");
+}
