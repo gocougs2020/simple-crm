@@ -327,7 +327,7 @@ Unknown keys, wrong types and reasoning levels that don't exist fail the build w
 | `agent.embeddingModel` | `"openai/text-embedding-3-small"` | File search vectors. It must make 1536-dimension vectors; another width needs a migration |
 | `agent.voiceModel` | `"spacexai/grok-voice-3.0"` | Voice chat (a realtime model with tool use) |
 | `agent.transcriptionModel` | `"spacexai/grok-stt"` | Dictation |
-| `agent.suggestions` | 4 prompts | Suggested actions on a new chat. A prompt ending in `…` fills the composer instead of sending |
+| `agent.suggestions` | 4 prompts | Suggested actions on a new chat, shown as chips under the voice button; at most 3 show (on a record's page, ones about that record come first). A prompt ending in `…` fills the composer instead of sending |
 | `agent.viewerSuggestions` | 4 prompts | The same, for read-only teammates |
 
 ## Limits
