@@ -7,6 +7,7 @@
  */
 
 import { appConfig } from "@/app.config";
+import { sanitizeHtml } from "@/lib/safe-html";
 
 type Teammate = { id: string; name: string; active: boolean };
 
@@ -152,10 +153,16 @@ function decodeText(raw: string) {
  * light blue the note editor and the team chat use, and `mention mention-me`
  * (yellow) where it calls on `viewerId`: their own name, or "@Everyone" in
  * something someone else wrote. Mentions inside links and code are left
- * alone, and the text itself is untouched, so it's safe on sanitized HTML.
- * For showing only: what's saved never carries the classes.
+ * alone. For showing only: what's saved never carries the classes.
+ *
+ * The HTML is sanitized here first, whatever the caller did: splitting tags
+ * from text with a pattern is only safe on HTML whose every tag is rebuilt and
+ * whose text and attributes have "<" and ">" escaped, which is what
+ * sanitizeHtml returns. On raw HTML a ">" inside an attribute could put the
+ * span's quotes inside that attribute and turn the rest into live markup.
  */
-export function highlightMentionsHtml(html: string, people: readonly { id: string; aliases: readonly string[] }[], viewerId: string, authorId?: string | null): string {
+export function highlightMentionsHtml(input: string, people: readonly { id: string; aliases: readonly string[] }[], viewerId: string, authorId?: string | null): string {
+  const html = sanitizeHtml(input);
   if (!html.includes("@") || !people.length) return html;
   const out: string[] = [];
   let skip = 0;

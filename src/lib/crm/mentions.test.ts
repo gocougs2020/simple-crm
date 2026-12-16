@@ -109,8 +109,15 @@ describe("mentions in a saved note", () => {
     assert.equal(highlightMentionsHtml("<p>&lt;b&gt;@Sam&lt;/b&gt;</p>", people, "x"), '<p>&lt;b&gt;<span class="mention">@Sam</span>&lt;/b&gt;</p>');
   });
 
+  it("never turns text into markup, whatever HTML it's given", () => {
+    const out = highlightMentionsHtml('<span title="x>@Sam onmouseover=alert(1) y=">hi</span><img src=x onerror=alert(1)>', people, "x");
+    // The attribute is gone and what was in it is text: no tag but the spans, no event handler.
+    assert.equal(out, '<span><span class="mention">@Sam</span> onmouseover=alert(1) y="&gt;hi</span>');
+    assert.deepEqual(out.match(/<[a-z]+[^>]*>/g), ["<span>", '<span class="mention">']);
+  });
+
   it("leaves links, code, email addresses and strangers alone", () => {
-    const html = '<p><a href="https://x.com/@Sam">@Sam</a> <code>@Sam</code> info@sam.com @Samantha</p>';
+    const html = '<p><a href="https://x.com/@Sam" target="_blank" rel="noopener noreferrer nofollow">@Sam</a> <code>@Sam</code> info@sam.com @Samantha</p>';
     assert.equal(highlightMentionsHtml(html, people, "x"), html);
     assert.equal(highlightMentionsHtml("<p><strong>@Sam</strong></p>", people, "x"), '<p><strong><span class="mention">@Sam</span></strong></p>');
   });
