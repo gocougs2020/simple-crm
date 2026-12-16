@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowUpIcon,
-  BeakerIcon,
   CheckIcon,
   ChevronDownIcon,
   ClipboardDocumentIcon,
@@ -72,14 +71,17 @@ function errorText(error: Error | undefined) {
 const recordPage = /^\/(clients|people|organizations)\/[0-9a-f-]{36}/i;
 const recordWord = { clients: "client", people: "person", organizations: "organization" } as const;
 
-/** Suggested actions on a new chat. On a record's page, ones about that record come first. */
+/** The most suggestions a new chat shows, as chips along the bottom. */
+const MAX_SUGGESTIONS = 3;
+
+/** Suggested actions on a new chat, at most three. On a record's page, ones about that record come first. */
 function suggestionsFor(pathname: string, canEdit: boolean) {
   const base = [...(canEdit ? appConfig.agent.suggestions : appConfig.agent.viewerSuggestions)];
   const m = recordPage.exec(pathname);
-  if (!m) return base;
+  if (!m) return base.slice(0, MAX_SUGGESTIONS);
   const word = recordWord[m[1].toLowerCase() as keyof typeof recordWord];
   const here = [`Summarize this ${word}`, `What happened with this ${word} recently?`, ...(canEdit ? [`Add a follow-up task for this ${word}`] : [])];
-  return [...here, ...base].slice(0, 5);
+  return [...here, ...base].slice(0, MAX_SUGGESTIONS);
 }
 
 /** A chat nothing has happened in for this long is old news: the panel opens on a new one. */
@@ -616,48 +618,47 @@ export function AgentPanel({ configured }: { configured: boolean }) {
             ) : null}
 
             {empty && !voiceLive && !voiceStarting ? (
-              <div className="flex w-full flex-col items-center gap-3 px-2 py-6 text-center">
-                <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-soft-foreground">
-                  <SparklesIcon className="size-6" aria-hidden />
-                </div>
-                <div>
+              // The greeting and voice chat sit in the middle of the panel; the suggestions run along the bottom as chips.
+              <div className="flex w-full flex-1 flex-col items-center gap-4 self-stretch px-2 pt-6 text-center">
+                <div className="flex w-full flex-1 flex-col items-center justify-center gap-3">
+                  <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-soft-foreground">
+                    <SparklesIcon className="size-6" aria-hidden />
+                  </div>
                   <p className="text-[16px] font-semibold text-primary">How can I help, {viewer.name.split(" ")[0]}?</p>
-                  <p className="mt-0.5 text-[12.5px] text-muted">{canEdit ? "Ask about your clients and contacts, or have me log calls, add tasks and update records." : "Ask about your clients, contacts and tasks. Your role can look things up but not change them."}</p>
+                  {!configured ? (
+                    <p className="rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-left text-[12.5px] text-primary">
+                      The agent isn&apos;t connected to AI Gateway on this deployment yet. An admin can set it up; docs/AGENT.md has the steps.
+                    </p>
+                  ) : loadingThread ? (
+                    <p className="text-shimmer text-[13px]">Loading…</p>
+                  ) : services.ai.voice ? (
+                    <>
+                      {voiceError ? <p className="max-w-64 text-[12px] text-error">{voiceError}</p> : null}
+                      {voiceNotice ? <p className="max-w-64 text-[12px] text-muted">{voiceNotice}</p> : null}
+                      <button
+                        type="button"
+                        onClick={() => void startVoice()}
+                        onPointerEnter={warmVoice}
+                        onFocus={warmVoice}
+                        onTouchStart={warmVoice}
+                        disabled={voiceStarting}
+                        className="mt-1 inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-surface px-5 text-[13.5px] font-medium text-primary hover:bg-sunken disabled:opacity-50"
+                      >
+                        <SpeakerWaveIcon className="size-4" aria-hidden />
+                        Start voice chat
+                      </button>
+                    </>
+                  ) : null}
                 </div>
-                {!configured ? (
-                  <p className="rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-left text-[12.5px] text-primary">
-                    The agent isn&apos;t connected to AI Gateway on this deployment yet. An admin can set it up; docs/AGENT.md has the steps.
-                  </p>
-                ) : loadingThread ? (
-                  <p className="text-shimmer text-[13px]">Loading…</p>
-                ) : (
-                  <>
-                    <div className="flex w-full flex-col gap-1.5 pt-1">
-                      {suggestions.map((s) => (
-                        <button key={s} type="button" onClick={() => pickSuggestion(s)} disabled={busy} className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-left text-[13.5px] text-primary transition-colors hover:border-line-strong hover:bg-sunken disabled:opacity-50">
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                    {services.ai.voice ? (
-                      <>
-                        {voiceError ? <p className="max-w-64 text-[12px] text-error">{voiceError}</p> : null}
-                        {voiceNotice ? <p className="max-w-64 text-[12px] text-muted">{voiceNotice}</p> : null}
-                        <button
-                          type="button"
-                          onClick={() => void startVoice()}
-                          onPointerEnter={warmVoice}
-                          onFocus={warmVoice}
-                          onTouchStart={warmVoice}
-                          disabled={voiceStarting} className="mt-1 inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-surface px-5 text-[13.5px] font-medium text-primary hover:bg-sunken disabled:opacity-50">
-                          <SpeakerWaveIcon className="size-4" aria-hidden />
-                          Start voice chat
-                        </button>
-                        <p className="max-w-64 text-[12px] text-muted">Talk it through out loud. {name} can look things up and make changes while you talk.</p>
-                      </>
-                    ) : null}
-                  </>
-                )}
+                {configured && !loadingThread && suggestions.length ? (
+                  <div className="flex w-full flex-wrap justify-center gap-1.5" aria-label="Suggestions" role="group">
+                    {suggestions.map((s) => (
+                      <button key={s} type="button" onClick={() => pickSuggestion(s)} disabled={busy} className="max-w-full rounded-full border border-line bg-surface px-2.5 py-1 text-left text-[12px] text-primary transition-colors hover:border-line-strong hover:bg-sunken disabled:opacity-50">
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -869,13 +870,7 @@ export function AgentPanel({ configured }: { configured: boolean }) {
               </button>
             )}
           </div>
-          <p className="flex items-center justify-center gap-1 text-center text-[10.5px] text-muted">
-            <span className="inline-flex h-4 items-center gap-0.5 rounded-md bg-accent-soft px-1 text-[9.5px] font-semibold text-accent-soft-foreground">
-              <BeakerIcon className="size-2.5" aria-hidden />
-              Beta
-            </span>
-            {name} acts as you and can make mistakes. Changes show in history.
-          </p>
+          <p className="text-center text-[10.5px] text-muted">{name} acts as you and can make mistakes. Changes show in history.</p>
         </form>
       ) : null}
     </div>

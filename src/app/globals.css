@@ -294,13 +294,6 @@
     border-radius: 4px;
     padding: 1px 4px;
   }
-  /* A teammate "@" mentioned, while writing a note (src/components/ui/rich-text-editor.tsx). */
-  & .mention {
-    background: var(--mention-surface);
-    color: var(--mention);
-    border-radius: 4px;
-    box-shadow: 0 0 0 2px var(--mention-surface);
-  }
   & h2:first-child,
   & h3:first-child {
     margin-top: 0;
@@ -437,6 +430,28 @@
 }
 .ProseMirror {
   outline: none;
+}
+
+/*
+ * A teammate or the agent "@" mentioned: while writing a note (src/components/ui/rich-text-editor.tsx), and in a
+ * saved note or its plain-text preview on a record's history (highlightMentionsHtml), so not only inside prose-crm.
+ * Saved ones read as the team chat's do: a little heavier, and yellow where it's the reader.
+ */
+.mention {
+  background: var(--mention-surface);
+  color: var(--mention);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--mention-surface);
+  font-weight: 500;
+}
+.ProseMirror .mention {
+  font-weight: inherit;
+}
+.mention-me {
+  background: var(--mention-me-surface);
+  color: var(--mention-me);
+  box-shadow: 0 0 0 2px var(--mention-me-surface);
+  font-weight: 600;
 }
 
 /* ── Data tables (HiringCenter modern table) ─────────────────────────── */

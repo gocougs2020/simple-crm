@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findMentions, matchMentions, mentionedTeammates, mentionOptions, mentionsEveryone } from "./mentions";
+import { EVERYONE_MENTION_ID, findMentions, highlightMentionsHtml, matchMentions, mentionedTeammates, mentionOptions, mentionsEveryone } from "./mentions";
 
 const team = [
   { id: "sam", name: "Sam Lee", active: true },
@@ -83,5 +83,42 @@ describe("mentioning everyone", () => {
   it("doesn't mention a teammate whose first name starts it", () => {
     assert.deepEqual(mentionedTeammates("@Eve, @everyone else too", [{ id: "eve", name: "Eve Moss", active: true }, ...team]), ["eve", "sam", "ada", "ada2"]);
     assert.deepEqual(findMentions("@everyone", [{ id: "eve", aliases: ["Eve Moss", "Eve"] }]), []);
+  });
+});
+
+describe("mentions in a saved note", () => {
+  const people = [
+    { id: "sam", aliases: ["Sam Lee", "Sam"] },
+    { id: "ada", aliases: ["Ada Lovelace"] },
+    { id: "agent", aliases: ["Agent"] },
+    { id: EVERYONE_MENTION_ID, aliases: ["Everyone"] },
+  ];
+
+  it("shades teammates and the agent blue, and the reader yellow", () => {
+    assert.equal(highlightMentionsHtml("<p>@Sam Lee and @Agent, see @Ada Lovelace</p>", people, "ada"), '<p><span class="mention">@Sam Lee</span> and <span class="mention">@Agent</span>, see <span class="mention mention-me">@Ada Lovelace</span></p>');
+  });
+
+  it("calls on everyone but the one who wrote it", () => {
+    assert.equal(highlightMentionsHtml("<p>@Everyone look</p>", people, "ada", "sam"), '<p><span class="mention mention-me">@Everyone</span> look</p>');
+    assert.equal(highlightMentionsHtml("<p>@Everyone look</p>", people, "sam", "sam"), '<p><span class="mention">@Everyone</span> look</p>');
+  });
+
+  it("keeps the text as it was, entities included", () => {
+    assert.equal(highlightMentionsHtml("<p>A &amp; B: @Sam&nbsp;Lee &hellip;</p>", people, "x"), '<p>A &amp; B: <span class="mention">@Sam&nbsp;Lee</span> &hellip;</p>');
+    assert.equal(highlightMentionsHtml("<p>&constructor; @Sam &toString;</p>", people, "x"), '<p>&constructor; <span class="mention">@Sam</span> &toString;</p>');
+    assert.equal(highlightMentionsHtml("<p>&lt;b&gt;@Sam&lt;/b&gt;</p>", people, "x"), '<p>&lt;b&gt;<span class="mention">@Sam</span>&lt;/b&gt;</p>');
+  });
+
+  it("never turns text into markup, whatever HTML it's given", () => {
+    const out = highlightMentionsHtml('<span title="x>@Sam onmouseover=alert(1) y=">hi</span><img src=x onerror=alert(1)>', people, "x");
+    // The attribute is gone and what was in it is text: no tag but the spans, no event handler.
+    assert.equal(out, '<span><span class="mention">@Sam</span> onmouseover=alert(1) y="&gt;hi</span>');
+    assert.deepEqual(out.match(/<[a-z]+[^>]*>/g), ["<span>", '<span class="mention">']);
+  });
+
+  it("leaves links, code, email addresses and strangers alone", () => {
+    const html = '<p><a href="https://x.com/@Sam" target="_blank" rel="noopener noreferrer nofollow">@Sam</a> <code>@Sam</code> info@sam.com @Samantha</p>';
+    assert.equal(highlightMentionsHtml(html, people, "x"), html);
+    assert.equal(highlightMentionsHtml("<p><strong>@Sam</strong></p>", people, "x"), '<p><strong><span class="mention">@Sam</span></strong></p>');
   });
 });

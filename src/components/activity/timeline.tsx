@@ -49,7 +49,7 @@ import { Field, Input } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/menu";
 import { useUploader } from "@/components/files/files-panel";
 import type { FileLinks } from "@/components/files/upload";
-import { useMentionOptions } from "@/components/ui/mention-menu";
+import { useMentionHighlight, useMentionOptions } from "@/components/ui/mention-menu";
 import { agentMentionNames } from "@/lib/crm/mentions";
 import { preloadRichText, RichText } from "@/components/ui/rich-text";
 import { toast } from "@/components/ui/toast";
@@ -389,6 +389,7 @@ export function PlannedItem({ row, context, attachments, selection, flagOverdue 
   const tz = workspace.timezone;
   const assignee = member(a.assigneeId);
   const tone = dueTone(a.dueAt!, tz);
+  const highlight = useMentionHighlight();
 
   // Checked off the moment it's clicked; it goes back if the server says no.
   const [done, showDone] = useOptimistic(false);
@@ -432,7 +433,7 @@ export function PlannedItem({ row, context, attachments, selection, flagOverdue 
           </Tooltip>
           <AssistantStatus status={row.assistantStatus} />
         </div>
-        {a.body ? <div className="prose-crm mt-1 line-clamp-3 text-[13px]" dangerouslySetInnerHTML={{ __html: a.body }} /> : row.preview ? <p className="mt-1 line-clamp-3 text-[13px] text-secondary">{row.preview.text}</p> : null}
+        {a.body ? <div className="prose-crm mt-1 line-clamp-3 text-[13px]" dangerouslySetInnerHTML={{ __html: highlight(a.body, a.userId) }} /> : row.preview ? <p className="mt-1 line-clamp-3 text-[13px] text-secondary" dangerouslySetInnerHTML={{ __html: highlight(escapeHtml(row.preview.text), a.userId) }} /> : null}
         <Attachments files={attachments} />
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
           {assignee ? (
@@ -468,6 +469,8 @@ export function ActivityItem({ row, context, attachments, selection }: { row: Ac
   const at = a.occurredAt ?? a.completedAt ?? a.createdAt;
   // Calls, texts and mail that arrived by themselves: the other side is who did it.
   const arrived = !a.userId && (a.callId || a.textMessageId || a.syncedEmailId || a.inboxThreadId);
+  // "@" mentions are shaded in what the team writes here (notes, tasks, call and meeting notes), not in emails and texts that went out or came in.
+  const teamWrote = a.type !== "email" && !a.textMessageId;
   const otherSide = a.type === "email" ? (row.inboxFrom ? senderName(row.inboxFrom) : row.synced?.from ?? null) : (row.personName ?? row.organizationName ?? formatPhone(row.call?.from ?? row.text?.from ?? ""));
   const verb =
     a.type === "note"
@@ -594,7 +597,7 @@ export function ActivityItem({ row, context, attachments, selection }: { row: Ac
           <p className="mt-1 truncate text-[12px] text-muted tabular-nums">{a.direction === "inbound" ? `From ${formatPhone(row.call.from)} to ${formatPhone(row.call.to)}` : `To ${formatPhone(row.call.to)} from ${formatPhone(row.call.from)}`}</p>
         ) : null}
         {a.subject ? <h3 className="mt-1 text-[14px] font-medium">{a.subject}</h3> : null}
-        {a.body ? <CollapsibleBody html={a.body} /> : row.preview ? <PreviewBody key={`${a.id}:${String(a.updatedAt)}`} id={a.id} preview={row.preview} /> : null}
+        {a.body ? <CollapsibleBody html={a.body} mentionsBy={teamWrote ? a.userId : undefined} /> : row.preview ? <PreviewBody key={`${a.id}:${String(a.updatedAt)}`} id={a.id} preview={row.preview} mentionsBy={teamWrote ? a.userId : undefined} /> : null}
         <Attachments files={withEmailAttachments(attachments, row)} />
         {a.type === "note" ? <Replies noteId={a.id} replies={row.replies ?? []} /> : null}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] empty:hidden">
@@ -671,24 +674,26 @@ function Attachments({ files }: { files?: RecordFile[] }) {
   );
 }
 
+/** Plain text, safe to put in HTML. */
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /** Long notes and emails start folded so one big email doesn't push everything else off screen. */
 /**
  * A body in a list (the Activities page, the home feed), which sends only its
  * start as plain text: "Show more" fetches the whole thing, formatting included.
  * Keyed on the activity's `updatedAt`, so an edit drops the fetched copy.
  */
-function PreviewBody({ id, preview }: { id: string; preview: { text: string; more: boolean } }) {
+function PreviewBody({ id, preview, mentionsBy }: { id: string; preview: { text: string; more: boolean }; mentionsBy?: string | null }) {
   const [html, setHtml] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const highlight = useMentionHighlight();
   // They asked to see it all: the whole body opens, with no second "Show more" to click.
-  if (html !== null) return <CollapsibleBody html={html} defaultOpen />;
+  if (html !== null) return <CollapsibleBody html={html} mentionsBy={mentionsBy} defaultOpen />;
+  const text = escapeHtml(`${preview.text}${preview.more ? "…" : ""}`);
   return (
     <div className="mt-1">
       <div className="prose-crm line-clamp-6">
-        <p>
-          {preview.text}
-          {preview.more ? "…" : ""}
-        </p>
+        <p dangerouslySetInnerHTML={{ __html: mentionsBy !== undefined ? highlight(text, mentionsBy) : text }} />
       </div>
       {preview.more ? (
         <button
@@ -710,12 +715,17 @@ function PreviewBody({ id, preview }: { id: string; preview: { text: string; mor
   );
 }
 
-function CollapsibleBody({ html, defaultOpen = false }: { html: string; defaultOpen?: boolean }) {
+/**
+ * `mentionsBy` is who wrote it, for a body the team wrote (a note, a reply, a task): its "@" mentions are
+ * shaded as the team chat shades them, the viewer's own in yellow. Left out for emails, which are shown as sent.
+ */
+function CollapsibleBody({ html, defaultOpen = false, mentionsBy }: { html: string; defaultOpen?: boolean; mentionsBy?: string | null }) {
   const long = html.length > 900;
   const [open, setOpen] = useState(defaultOpen || !long);
+  const highlight = useMentionHighlight();
   return (
     <div className="mt-1">
-      <div className={clsx("prose-crm", !open && "line-clamp-6")} dangerouslySetInnerHTML={{ __html: html }} />
+      <div className={clsx("prose-crm", !open && "line-clamp-6")} dangerouslySetInnerHTML={{ __html: mentionsBy !== undefined ? highlight(html, mentionsBy) : html }} />
       {long ? (
         <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-[12.5px] font-medium text-secondary hover:text-primary">
           {open ? "Show less" : "Show more"}
@@ -770,7 +780,7 @@ function Replies({ noteId, replies: saved }: { noteId: string; replies: NoteRepl
                     </time>
                   </Tooltip>
                 </p>
-                <CollapsibleBody html={r.body} />
+                <CollapsibleBody html={r.body} mentionsBy={r.userId} />
               </div>
               {(r.userId === viewer.id || isAdmin) && !r.id.startsWith("pending-") ? (
                 <button
