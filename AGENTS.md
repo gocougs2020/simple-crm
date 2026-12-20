@@ -21,5 +21,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   - Deployment-specific product defaults (name, theme, layout defaults) live in `app.config.ts`, overridable per deployment with `NEXT_PUBLIC_APP_CONFIG` / `NEXT_PUBLIC_APP_NAME` / `NEXT_PUBLIC_BRAND_COLOR` (`src/lib/config-overrides.ts`). Add new knobs there, not in components, and document them in `docs/THEMING.md`.
   - Copy is sentence case, says what happened and what to do next, no exclamation marks.
 - `pnpm dev` (port 3200) works with no environment variables. `.claude/launch.json` starts it.
-- Before committing: `pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
+- Before committing: `pnpm check && pnpm build` (`check` is lint, typecheck and the unit tests). Every Vercel build, preview and production, runs the same three first (`scripts/vercel-build.sh`) and lists each failure with its file and line; GitHub Actions runs them too, for pull requests from forks.
 - Schema change: edit `src/db/schema.ts`, then `pnpm db:generate --name <what-changed>`.
