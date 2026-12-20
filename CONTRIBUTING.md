@@ -23,8 +23,10 @@ pnpm dev        # http://localhost:3200, no environment variables needed
 Before you open a pull request:
 
 ```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm check && pnpm build   # check = lint, typecheck and the unit tests
 ```
+
+GitHub Actions runs the same checks on your pull request. Deployments run them again at the start of every Vercel build (`scripts/vercel-build.sh`).
 
 UI changes need a real pass in the browser, not only a compile. Schema changes: edit `src/db/schema.ts`, then `pnpm db:generate --name <what-changed>`, and commit the migration.
 
