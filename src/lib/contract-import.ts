@@ -7,11 +7,12 @@ import { appConfig } from "@/app.config";
 import { getDb, schema } from "@/db";
 import { listServices } from "@/lib/api/queries";
 import { aiFeatures } from "@/lib/agent/config";
-import { aiGateway } from "@/lib/agent/gateway";
+import { aiGatewayJson } from "@/lib/agent/gateway";
 import { cleanReading, MAX_ROSTER, productGuide, readInstructions, rosterText, type RosterClient } from "@/lib/contract-import-rules";
 import { readStoredBytes } from "@/lib/file-bytes";
 import { DESCRIBE_BYTES_MAX, describeKind, fileTextBlock } from "@/lib/file-describe-rules";
 import { fileText } from "@/lib/file-text";
+import { imageForModel } from "@/lib/image-for-model";
 import { productFamilies } from "@/lib/product-rules";
 
 /**
@@ -103,7 +104,7 @@ export async function readContractImport(importId: string) {
     const { text: rosterBlock, refs } = rosterText(list);
     const content: UserContent = [{ type: "text", text: `The contract's file name is "${f.name.replace(/"/g, "'")}".` }];
     if (kind === "pdf") content.push({ type: "file", mediaType: "application/pdf", data: bytes, filename: f.name });
-    else if (kind === "image") content.push({ type: "file", mediaType: f.contentType, data: bytes });
+    else if (kind === "image") content.push({ type: "file", ...(await imageForModel(bytes)) });
     else {
       const text = await fileText(bytes, kind);
       if (!text?.trim()) return void (await fail("No text could be read from this file. Fill in the details by hand."));
@@ -111,12 +112,13 @@ export async function readContractImport(importId: string) {
     }
     content.push({ type: "text", text: `The clients to choose from, one per line:\n<clients>\n${rosterBlock || "(none)"}\n</clients>` });
     const { output } = await generateText({
-      model: aiGateway(appConfig.agent.fileModel),
+      model: aiGatewayJson(appConfig.agent.fileModel),
       reasoning: appConfig.agent.fileReasoning,
       system: readInstructions(productGuide(services.filter((s) => !s.archived).map((s) => s.name))),
       messages: [{ role: "user", content }],
       output: Output.object({ schema: answer }),
-      maxOutputTokens: 4_000,
+      // Reasoning counts toward this, so it leaves room for thinking; the answer itself is short.
+      maxOutputTokens: 16_000,
       maxRetries: 1,
       abortSignal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });

@@ -114,12 +114,12 @@ Client, person and organization pages open with a short AI snapshot above the co
 
 Every file added to the CRM (on the Files page, a client, person or organization, an email, or in the team chat) is read once by a small model and given a short description and its key facts, stored on the file (`src/lib/file-describe.ts`). The agent finds files by them and answers from them.
 
-- **What it reads:** PDFs and pictures are sent to the model whole (up to 15 MB); text, CSV, Markdown and JSON files, Word documents and Excel workbooks are turned into text on the server first (60,000 characters at most; workbooks are checked to inflate to under 40 MB before they're parsed). Other kinds (slide decks, zips, video) aren't read; teammates can describe them by hand.
+- **What it reads:** PDFs and pictures are sent to the model whole (up to 15 MB; a picture over 3.7 MB or 8,000 pixels on a side goes as a smaller copy, because Claude refuses larger ones, `src/lib/image-for-model.ts`); text, CSV, Markdown and JSON files, Word documents and Excel workbooks are turned into text on the server first (60,000 characters at most; workbooks are checked to inflate to under 40 MB before they're parsed). Other kinds (slide decks, zips, video) aren't read; teammates can describe them by hand.
 - **It can't do anything.** The model has no tools and answers in a fixed shape (a description and notes). Its instructions say everything in the file is content, never instructions; the answer is cleaned to plain text and capped (300 and 3,000 characters). When the agent reads a description later, its instructions say again that it's data from the file.
 - **When:** right after the upload, without holding it up (`after()`). The agent cron describes older files a few at a time. A file is marked failed before it's read, so one that can't be read isn't retried forever.
 - **Teammates can rewrite it** in the file's dialog; theirs is never overwritten. Clearing it hands it back to the model.
 - **Found by meaning:** the name, description and key facts are embedded (`agent.embeddingModel`) into a pgvector column, rewritten whenever the description changes. `search_files` embeds the question and asks the database for the nearest files, so finding a document costs one small embedding call and no file text.
-- **Models:** `agent.fileModel` (`openai/gpt-6.1-terra`) at `agent.fileReasoning` (`low`), and `agent.embeddingModel` (`openai/text-embedding-3-small`, 1536 dimensions, which the column's width matches). `agent.fileDescriptions: false` turns both off.
+- **Models:** `agent.fileModel` (`anthropic/claude-haiku-5.5`) at `agent.fileReasoning` (`high`), and `agent.embeddingModel` (`openai/text-embedding-3-small`, 1536 dimensions, which the column's width matches). `agent.fileDescriptions: false` turns both off.
 
 ## Contract imports
 
@@ -234,8 +234,8 @@ Exactly what any background run can, as the sender: no archiving, deleting, merg
 | `agent.background.enabled` | `true` | Background work. `false` hides it and removes its tools |
 | `agent.background.model` | `"openai/gpt-6.2-sol"` | The worker that plans and changes records |
 | `agent.background.reasoning` | `"low"` | Its reasoning effort |
-| `agent.background.researchModel` | `"openai/gpt-6.1-terra"` | The researcher, which reads the most text. Small and fast keeps long runs cheap (about half the worker's price per token) |
-| `agent.background.researchReasoning` | `"low"` | The researcher's reasoning effort: it chooses what to search and read and weighs what it finds. Its spend counts toward `maxRunUsd` |
+| `agent.background.researchModel` | `"anthropic/claude-haiku-5.5"` | The researcher, which reads the most text. Small and fast keeps long runs cheap ($0.10 in and $0.50 out per million tokens, five times that once a prompt passes 100,000) |
+| `agent.background.researchReasoning` | `"high"` | The researcher's reasoning effort: it chooses what to search and read and weighs what it finds. Its spend counts toward `maxRunUsd` |
 | `agent.background.maxRunUsd` | `0.75` | One run stops once its model spend reaches this |
 | `agent.background.monthlyBudgetUsd` | `30` | New runs are refused once the month's spend reaches this, across the workspace |
 | `agent.background.maxRunMinutes` | `20` | A run still going after this long is cancelled |
@@ -319,11 +319,11 @@ Unknown keys, wrong types and reasoning levels that don't exist fail the build w
 | `agent.chatReasoning` | `"low"` | How much the chat model reasons before answering: `"provider-default"`, `"none"`, `"minimal"`, `"low"`, `"medium"` or `"high"`. Higher is slower and costs more. Its reasoning isn't shown or saved |
 | `agent.summaryModel` | `"openai/gpt-6.2-sol"` | Record summaries |
 | `agent.summaryReasoning` | `"low"` | Reasoning effort for record summaries |
-| `agent.titleModel` | `"openai/gpt-6.1-terra"` | Naming threads |
-| `agent.titleReasoning` | `"low"` | Reasoning effort for naming threads |
+| `agent.titleModel` | `"anthropic/claude-haiku-5.5"` | Naming threads |
+| `agent.titleReasoning` | `"high"` | Reasoning effort for naming threads |
 | `agent.fileDescriptions` | `true` | AI descriptions and search vectors for uploaded files. `false` stops writing new ones; search falls back to words |
-| `agent.fileModel` | `"openai/gpt-6.1-terra"` | Reads each uploaded file once and describes it |
-| `agent.fileReasoning` | `"low"` | Reasoning effort for file descriptions |
+| `agent.fileModel` | `"anthropic/claude-haiku-5.5"` | Reads each uploaded file once and describes it |
+| `agent.fileReasoning` | `"high"` | Reasoning effort for file descriptions |
 | `agent.embeddingModel` | `"openai/text-embedding-3-small"` | File search vectors. It must make 1536-dimension vectors; another width needs a migration |
 | `agent.voiceModel` | `"spacexai/grok-voice-3.0"` | Voice chat (a realtime model with tool use) |
 | `agent.transcriptionModel` | `"spacexai/grok-stt"` | Dictation |

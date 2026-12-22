@@ -98,7 +98,8 @@ export async function tick(now = new Date()) {
   await step("scheduledJobs", background && due.jobs, () => runDueJobs(now));
   await step("runs", background && due.runs, () => sweepRuns(now));
   await step("forwardReplies", due.replies, () => retryReplies(now));
-  await step("files", due.files, () => describeBacklog());
+  // Capped, so a pile of undescribed files never holds up the mail below.
+  await step("files", due.files, () => describeBacklog({ budgetMs: Math.min(150_000, BUDGET_MS - (Date.now() - started)) }));
   // Every quarter hour: it only writes what changed, and the database is awake for the check above anyway.
   await step("inbox", !!getResend(), () => syncAllInboxes(25));
   await step("microsoft", microsoftConfigured() && microsoftSlotDue(now), () => syncAllMailboxes({ budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) }));

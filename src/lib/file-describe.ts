@@ -6,8 +6,9 @@ import { z } from "zod";
 import { appConfig } from "@/app.config";
 import { getDb, schema } from "@/db";
 import { aiFeatures } from "@/lib/agent/config";
-import { aiGateway } from "@/lib/agent/gateway";
+import { aiGatewayJson } from "@/lib/agent/gateway";
 import { readStoredBytes } from "@/lib/file-bytes";
+import { imageForModel } from "@/lib/image-for-model";
 import { cleanModelText, DESCRIBE_BYTES_MAX, describeInstructions, describeKind, DESCRIPTION_MAX, fileTextBlock, NOTES_MAX } from "@/lib/file-describe-rules";
 import { embedBacklog, embedFile } from "@/lib/file-search";
 import { fileText } from "@/lib/file-text";
@@ -23,6 +24,8 @@ import { fileText } from "@/lib/file-text";
 
 const { files } = schema;
 const CLAIM_MS = 5 * 60_000;
+/** The longest one file may take. The backlog starts a file only when this much of its time is left. */
+const DESCRIBE_TIMEOUT_MS = 90_000;
 
 const answer = z.object({
   description: z.string().describe("One or two plain sentences: what the file is and what it's for."),
@@ -61,22 +64,22 @@ export async function describeFile(fileId: string, opts: { again?: boolean } = {
     const bytes = await readStoredBytes(f);
     const content: UserContent = [{ type: "text", text: `Describe this file. Its name is "${f.name.replace(/"/g, "'")}" (${f.contentType || "unknown type"}).` }];
     if (kind === "pdf") content.push({ type: "file", mediaType: "application/pdf", data: bytes, filename: f.name });
-    else if (kind === "image") content.push({ type: "file", mediaType: f.contentType, data: bytes });
+    else if (kind === "image") content.push({ type: "file", ...(await imageForModel(bytes)) });
     else {
       const text = await fileText(bytes, kind);
       if (!text?.trim()) return void (await finish({ describeStatus: "skipped" }));
       content.push({ type: "text", text: fileTextBlock(f.name, text) });
     }
     const { output } = await generateText({
-      model: aiGateway(appConfig.agent.fileModel),
+      model: aiGatewayJson(appConfig.agent.fileModel),
       reasoning: appConfig.agent.fileReasoning,
       system: describeInstructions,
       messages: [{ role: "user", content }],
       output: Output.object({ schema: answer }),
-      // Reasoning counts toward this; the description itself is short.
-      maxOutputTokens: 3_000,
+      // Reasoning counts toward this, so it leaves room for thinking; the description itself is short.
+      maxOutputTokens: 16_000,
       maxRetries: 1,
-      abortSignal: AbortSignal.timeout(90_000),
+      abortSignal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS),
     });
     const description = cleanModelText(output?.description, DESCRIPTION_MAX);
     await finish({ describeStatus: description ? "done" : "failed", description: description || null, contentNotes: cleanModelText(output?.notes, NOTES_MAX, { lines: true }) || null });
@@ -101,9 +104,11 @@ export function describeSoon(fileId: string) {
 /**
  * Files nobody has described yet (uploaded before this existed, or whose
  * describe was cut off), newest first. The agent cron calls this, a few at a
- * time, so a big backlog spreads over the day.
+ * time, so a big backlog spreads over the day. A file starts only while a
+ * whole one still fits in `budgetMs`; the rest wait for the next run.
  */
-export async function describeBacklog(limit = 15) {
+export async function describeBacklog({ limit = 15, budgetMs = 150_000 }: { limit?: number; budgetMs?: number } = {}) {
+  const started = Date.now();
   if (!aiFeatures().files) return { described: 0, embedded: 0 };
   const db = await getDb();
   const rows = await db
@@ -113,7 +118,12 @@ export async function describeBacklog(limit = 15) {
     .orderBy(desc(files.createdAt))
     .limit(limit);
   // One file failing doesn't stop the rest.
-  for (const r of rows) await describeFile(r.id).catch((err) => console.error("[files] describe", r.id, err));
+  let described = 0;
+  for (const r of rows) {
+    if (Date.now() - started + DESCRIBE_TIMEOUT_MS > budgetMs) break;
+    await describeFile(r.id).catch((err) => console.error("[files] describe", r.id, err));
+    described++;
+  }
   const { embedded } = await embedBacklog();
-  return { described: rows.length, embedded };
+  return { described, embedded };
 }
