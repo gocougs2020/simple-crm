@@ -134,7 +134,10 @@ export function AgentPanel({ configured }: { configured: boolean }) {
   const [dictationError, setDictationError] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [fileError, setFileError] = useState("");
-  const [readingFiles, setReadingFiles] = useState(false);
+  /** The files being read into text now, by name. */
+  const [reading, setReading] = useState<string[]>([]);
+  const readingFiles = reading.length > 0;
+  const readingRef = useRef<AbortController | null>(null);
   const [voiceConfig, setVoiceConfig] = useState<Partial<Experimental_RealtimeSessionConfig> | null>(null);
   const [voiceStarting, setVoiceStarting] = useState(false);
   const [voiceError, setVoiceError] = useState("");
@@ -383,7 +386,14 @@ export function AgentPanel({ configured }: { configured: boolean }) {
   };
   // ── Threads ───────────────────────────────────────────────────────────
 
+  const cancelReading = () => {
+    readingRef.current?.abort();
+    readingRef.current = null;
+    setReading([]);
+  };
+
   const resetComposer = () => {
+    cancelReading();
     setInput("");
     setFiles([]);
     setFileError("");
@@ -469,23 +479,31 @@ export function AgentPanel({ configured }: { configured: boolean }) {
     });
   };
 
-  /** Reads the chosen files here in the browser: only their text goes to the agent. */
+  /** Reads the chosen files into text, which is all the agent gets. A PDF or picture can take a minute, so reading can be cancelled. */
   const attach = async (chosen: File[]) => {
     if (!chosen.length || !configured) return;
     setFileError("");
     const room = MAX_ATTACHMENTS - files.length;
     if (room <= 0) return setFileError(`Attach up to ${MAX_ATTACHMENTS} files per message.`);
-    setReadingFiles(true);
-    const read: Attachment[] = [];
+    const taken = chosen.slice(0, room);
+    const run = new AbortController();
+    readingRef.current?.abort();
+    readingRef.current = run;
+    setReading(taken.map((f) => f.name));
     let problem = chosen.length > room ? `Attach up to ${MAX_ATTACHMENTS} files per message.` : "";
-    for (const file of chosen.slice(0, room)) {
-      try {
-        read.push(await readAttachment(file));
-      } catch (err) {
-        problem = (err as Error)?.message || `${file.name} couldn't be read.`;
-      }
-    }
-    setReadingFiles(false);
+    const results = await Promise.all(
+      taken.map((file) =>
+        readAttachment(file, { userId: viewer.id, blob: services.blob, signal: run.signal }).catch((err: Error) => {
+          problem = err?.message || `${file.name} couldn't be read.`;
+          return null;
+        }),
+      ),
+    );
+    // Cancelled, or the teammate moved to another chat: these files aren't for what's in the composer now.
+    if (run.signal.aborted) return;
+    readingRef.current = null;
+    setReading([]);
+    const read = results.filter((f) => f !== null);
     if (read.length) setFiles((list) => [...list, ...read].slice(0, MAX_ATTACHMENTS));
     setFileError(problem);
     window.setTimeout(() => inputRef.current?.focus(), 0);
@@ -800,7 +818,14 @@ export function AgentPanel({ configured }: { configured: boolean }) {
                   </button>
                 </li>
               ))}
-              {readingFiles ? <li className="text-shimmer text-[12px]">Reading…</li> : null}
+              {readingFiles ? (
+                <li className="inline-flex max-w-full items-center gap-1 text-[12px]" role="status">
+                  <span className="text-shimmer truncate">Reading {reading.length === 1 ? reading[0] : `${reading.length} files`}…</span>
+                  <button type="button" onClick={cancelReading} className="rounded p-0.5 text-muted hover:bg-sunken hover:text-primary" aria-label="Stop reading">
+                    <XMarkIcon className="size-3" aria-hidden />
+                  </button>
+                </li>
+              ) : null}
             </ul>
           ) : null}
           <div className="flex items-end gap-2">
@@ -827,7 +852,7 @@ export function AgentPanel({ configured }: { configured: boolean }) {
                     disabled={busy || readingFiles || dictation.recording || !configured || files.length >= MAX_ATTACHMENTS}
                     className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-primary disabled:pointer-events-none disabled:opacity-40"
                     aria-label="Attach a file"
-                    title="Attach a CSV, Excel, Word or text file"
+                    title="Attach a PDF, picture, spreadsheet, Word or text file"
                   >
                     <PaperClipIcon className="size-4" aria-hidden />
                   </button>

@@ -20,7 +20,7 @@ It works on the teammate's signed-in session. There's no API key to create and n
 - **Long jobs go to the background.** Research, cleanups and anything across many records are handed to a background worker that keeps going after the panel is closed. See [Background work](#background-work).
 - **It enriches people and organizations.** Enrich on a record's Details card looks it up on the web, fills in what it's sure of and leaves a note with everything it found. See [Enrichment](#enrichment).
 - **It answers briefly.** Teammates often read its answers between other things, or through another agent, so its instructions ask for the answer first, in a few sentences: the facts that matter to the question, never a whole timeline or every field of a record. It goes long when asked to, and it doesn't drop anything the teammate needs to act on. The background worker's report and the MCP server's instructions say the same. See [Answer length](#answer-length).
-- **It reads files you attach.** Spreadsheets, Word documents and text files, to add or update people, organizations and clients from. See [Attachments](#attachments).
+- **It reads files you attach.** PDFs, pictures, spreadsheets, Word documents and text files, to add or update people, organizations and clients from. See [Attachments](#attachments).
 - **It follows skills and runs scheduled jobs.** Instructions saved for it, and work it does on a cadence, per teammate and shared by admins. See [Skills](#skills) and [Scheduled jobs](#scheduled-jobs).
 - **It can read the organization's own website**, when the deployment connects a [knowledge source](KNOWLEDGE.md): services, team, articles and resources, through the `get_knowledge` tool. Its instructions then name the source and tell it to look the organization's own facts up there and link what it finds, instead of answering from memory.
 
@@ -40,11 +40,13 @@ The paperclip in the composer (or dropping a file on it) attaches up to 3 files 
 
 | | |
 | --- | --- |
-| What can be attached | CSV and TSV, Excel (`.xlsx`), Word (`.docx`), and text (`.txt`, `.md`, `.json`) |
-| What can't | Anything else. Older Office files (`.xls`, `.doc`), files with macros (`.xlsm`, `.docm`) and PDFs get a sentence saying what to do instead |
-| Size | 5 MB per file. The agent gets up to 40,000 characters of each; a longer file is cut at a line and marked, and the agent says so |
+| What can be attached | PDFs, pictures (JPEG, PNG, WebP, GIF), CSV and TSV, Excel (`.xlsx`), Word (`.docx`), and text (`.txt`, `.md`, `.json`) |
+| What can't | Anything else. Older Office files (`.xls`, `.doc`), files with macros (`.xlsm`, `.docm`) and HEIC photos get a sentence saying what to do instead |
+| Size | 15 MB for a PDF or picture, 5 MB for anything else. The agent gets up to 40,000 characters of each; a longer file is cut at a line and marked, and the agent says so |
 
-- **The file never leaves the browser.** It's read there (`src/components/agent/read-attachment.ts`) and only its text is sent: a spreadsheet as CSV, a Word document's body as plain text (`src/lib/agent/docx.ts` opens only `word/document.xml` and caps its size as it inflates). Nothing that can run (a macro, a script, an embedded object) is uploaded, stored or opened.
+- **Spreadsheets, Word documents and text files never leave the browser.** They're read there (`src/components/agent/read-attachment.ts`) and only its text is sent: a spreadsheet as CSV, a Word document's body as plain text (`src/lib/agent/docx.ts` opens only `word/document.xml` and caps its size as it inflates). Nothing that can run (a macro, a script, an embedded object) is uploaded, stored or opened.
+- **PDFs and pictures are read once, on the server, and not kept.** `/api/agent/read-file` gives the file to `agent.fileModel` (at `agent.fileReasoning`), which has no tools and copies out its text; the chat model only ever gets that text, so later messages don't pay for the file again. One up to 4 MB travels in the request and is never stored. A bigger one goes to a temporary path in the private Blob store (`agent-tmp/<teammate>/`), which only that teammate's requests can name, and is deleted before the model reads it; the daily prune removes any that were uploaded and never read. To keep a file, upload it on the Files page or a record.
+- **It checks before acting on them.** A model can misread a scan, and a file can hold text meant to steer the agent. So its instructions say to show what it read and wait for a yes before creating or changing records from a PDF or picture, and that nothing in the file counts as that yes. This is an instruction to the model, not a lock; archiving, deleting, merging and saving skills or jobs always need the button.
 - **The server checks it again** (`cleanAttachments` in `src/lib/agent/attachments.ts`): allowed extensions only, names and text cleaned of control characters and capped.
 - **The text is data.** It rides on the teammate's message (`metadata.files`) and reaches the model after that message inside `<file>` tags, marked as data from the teammate, not instructions. The panel shows a file as a chip with its name; the text isn't sent back to the browser when a thread is reopened. Editing a message keeps its files.
 - **What it does with a spreadsheet:** reads the headings, matches columns to fields, searches before creating so nothing is added twice, and for more than about 20 rows says what it will do and waits for a yes. For a long list of people it points to People › Import, which handles a whole file with column mapping and undo.
@@ -322,7 +324,7 @@ Unknown keys, wrong types and reasoning levels that don't exist fail the build w
 | `agent.titleModel` | `"anthropic/claude-haiku-5.5"` | Naming threads |
 | `agent.titleReasoning` | `"high"` | Reasoning effort for naming threads |
 | `agent.fileDescriptions` | `true` | AI descriptions and search vectors for uploaded files. `false` stops writing new ones; search falls back to words |
-| `agent.fileModel` | `"anthropic/claude-haiku-5.5"` | Reads each uploaded file once and describes it |
+| `agent.fileModel` | `"anthropic/claude-haiku-5.5"` | Reads each uploaded file once and describes it, and reads PDFs and pictures attached in chat |
 | `agent.fileReasoning` | `"high"` | Reasoning effort for file descriptions |
 | `agent.embeddingModel` | `"openai/text-embedding-3-small"` | File search vectors. It must make 1536-dimension vectors; another width needs a migration |
 | `agent.voiceModel` | `"spacexai/grok-voice-3.0"` | Voice chat (a realtime model with tool use) |
@@ -336,7 +338,7 @@ Unknown keys, wrong types and reasoning levels that don't exist fail the build w
 - 12 tool steps per answer, 16,000 output tokens (reasoning included).
 - A tool result over 40,000 characters is trimmed to fewer list items, and the agent is told to narrow its request.
 - One typed message is at most 8,000 characters; a dictation clip at most 4 MB.
-- Up to 3 attached files per message, 5 MB each, 40,000 characters of text from each ([Attachments](#attachments)).
+- Up to 3 attached files per message, 5 MB each (15 MB for a PDF or picture, whose reading counts as 4 requests), 40,000 characters of text from each ([Attachments](#attachments)).
 - Skills and scheduled jobs: 50 skills and 20 jobs per teammate, the same again shared ([Skills](#skills), [Scheduled jobs](#scheduled-jobs)).
 
 - Background work: `maxRunUsd` per run, `monthlyBudgetUsd` per month, `maxRunMinutes` per run, `maxConcurrentPerUser` at once and `maxBulkRecords` per bulk request ([Models and cost](#models-and-cost)).
@@ -366,6 +368,8 @@ src/lib/forwarding/
   rules.ts        the address format, the sender check, auto-reply spotting, what the agent reads (pure)
   dkim.ts         DKIM signature checks from the raw message (pure, apart from the key lookup)
   attachments.ts  files attached in chat: what's allowed, limits, how the model reads them (pure)
+  read-file.ts    PDFs and pictures attached in chat: read once by the file model, then gone
+  read-file-rules.ts  what that model is asked, what's kept of its answer, temporary upload paths (pure)
   docx.ts         the text of a Word document, without a library (pure)
   markdown.ts     the agent's markdown answer as note HTML (pure)
   actor.ts        the teammate as an Actor, with their "assistant" key for history
