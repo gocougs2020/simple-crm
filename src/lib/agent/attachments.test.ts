@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import type { AgentMessage } from "@/db/schema";
-import { attachmentBlock, attachmentRefusal, cleanAttachments, fitText, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_CHARS, MAX_ATTACHMENTS, withAttachments, withoutAttachmentText } from "./attachments";
+import { attachmentBlock, attachmentRefusal, cleanAttachments, fitText, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_CHARS, MAX_ATTACHMENTS, MAX_READ_BYTES, withAttachments, withoutAttachmentText } from "./attachments";
 import { documentXmlToText, DocxError, docxText } from "./docx";
 import { cleanUserMessage, mergeIncoming } from "./messages";
 
@@ -53,6 +53,11 @@ describe("agent attachments", () => {
     assert.match(attachmentRefusal({ name: "noextension", size: 10 })!, /CSV, Excel/);
     assert.match(attachmentRefusal({ name: "big.csv", size: MAX_ATTACHMENT_BYTES + 1 })!, /5 MB/);
     assert.match(attachmentRefusal({ name: "empty.csv", size: 0 })!, /empty/);
+    assert.equal(attachmentRefusal({ name: "Resume.PDF", size: MAX_ATTACHMENT_BYTES + 1 }), null);
+    assert.equal(attachmentRefusal({ name: "card.jpeg", size: 10 }), null);
+    assert.match(attachmentRefusal({ name: "scan.pdf", size: MAX_READ_BYTES + 1 })!, /15 MB/);
+    assert.match(attachmentRefusal({ name: "photo.heic", size: 10 })!, /JPEG/);
+    assert.match(attachmentRefusal({ name: "logo.svg", size: 10 })!, /PDF, picture/);
   });
 
   it("cuts long text at a line and strips control characters", () => {
@@ -88,6 +93,7 @@ describe("agent attachments", () => {
     assert.equal(text.match(/<\/file>/g)?.length, 1);
     assert.equal(withAttachments([{ id: "a", role: "assistant", parts: [], metadata: { files: [{ name: "x.csv", kind: "table", text: "x" }] } }])[0].parts.length, 0);
     assert.match(attachmentBlock({ name: "long.txt", kind: "text", text: "x", truncated: true }), /cut short/);
+    assert.match(attachmentBlock({ name: "cv.pdf", kind: "pdf", text: "x" }), /note="text read from a PDF"/);
   });
 
   it("shows the browser a stored file's name, never its text", () => {
