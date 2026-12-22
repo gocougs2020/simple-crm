@@ -23,6 +23,8 @@ async function readOnServer(file: File, { userId, blob, signal }: ReadOptions) {
   }
   const res = await fetch("/api/agent/read-file", { method: "POST", signal, ...init });
   const json = (await res.json().catch(() => ({}))) as { text?: string; truncated?: boolean; message?: string };
+  // Vercel refuses a big request before our route sees it, which only happens without file storage connected.
+  if (res.status === 413 && !json.message) throw new Error(`${file.name} is too big to read here. Attach one under 4 MB.`);
   if (!res.ok || !json.text) throw new Error(json.message || `${file.name} couldn't be read. Try again in a moment.`);
   return { text: json.text, truncated: !!json.truncated };
 }

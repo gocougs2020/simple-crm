@@ -430,7 +430,7 @@ export function AgentPanel({ configured }: { configured: boolean }) {
   useEffect(() => {
     const opened = open && !wasOpen.current;
     wasOpen.current = open;
-    if (!opened || busy || voiceLive || voiceStarting || editingId || files.length) return;
+    if (!opened || busy || voiceLive || voiceStarting || editingId || files.length || readingFiles) return;
     if (!messages.length || Date.now() - lastActive.current < FRESH_AFTER_MS) return;
     // A question handed over with the click ("Ask about this client") comes along; anything else in the composer is theirs.
     if (input && input !== prompt) return;
@@ -482,12 +482,13 @@ export function AgentPanel({ configured }: { configured: boolean }) {
   /** Reads the chosen files into text, which is all the agent gets. A PDF or picture can take a minute, so reading can be cancelled. */
   const attach = async (chosen: File[]) => {
     if (!chosen.length || !configured) return;
+    // The paperclip is off while reading; a dropped file still gets here.
+    if (readingRef.current) return setFileError("Still reading the last file. Add this one when it's done.");
     setFileError("");
     const room = MAX_ATTACHMENTS - files.length;
     if (room <= 0) return setFileError(`Attach up to ${MAX_ATTACHMENTS} files per message.`);
     const taken = chosen.slice(0, room);
     const run = new AbortController();
-    readingRef.current?.abort();
     readingRef.current = run;
     setReading(taken.map((f) => f.name));
     let problem = chosen.length > room ? `Attach up to ${MAX_ATTACHMENTS} files per message.` : "";

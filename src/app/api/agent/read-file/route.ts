@@ -9,6 +9,9 @@ import { blobConfigured, cleanFileName } from "@/lib/files";
 
 export const maxDuration = 240;
 
+/** Shortened from the front, so a very long name keeps the extension that says what it is. */
+const shortName = (name: string) => cleanFileName(name.slice(-180));
+
 const uploaded = z.object({ name: z.string().min(1).max(300), pathname: z.string().max(200) });
 
 /**
@@ -29,11 +32,11 @@ export async function POST(request: Request) {
       if (Number(request.headers.get("content-length") || 0) > MAX_READ_BYTES + 64_000) return agentError(413, "That file is larger than 15 MB. Attach a smaller one.");
       const file = (await request.formData()).get("file");
       if (!(file instanceof File)) return agentError(400, "That file didn't arrive. Attach it again.");
-      name = cleanFileName(file.name);
+      name = shortName(file.name);
       bytes = new Uint8Array(await file.arrayBuffer());
     } else {
       const input = uploaded.parse(await readJson(request, 4_000));
-      name = cleanFileName(input.name);
+      name = shortName(input.name);
       if (!blobConfigured() || !isOwnTempPath(input.pathname, gate.user.id)) return agentError(400, "That upload isn't yours to read. Attach the file again.");
       bytes = await takeTempUpload(input.pathname);
     }
