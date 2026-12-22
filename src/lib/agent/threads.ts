@@ -119,8 +119,8 @@ export async function autoTitle(userId: string, threadId: string, messages: Agen
       reasoning: appConfig.agent.titleReasoning,
       system: TITLE_INSTRUCTIONS,
       prompt: ["Messages, oldest first:", ...userTexts.map((x, i) => `${i + 1}. ${x}`)].join("\n"),
-      // Reasoning counts toward this; the title itself is a few words.
-      maxOutputTokens: 1_000,
+      // Reasoning counts toward this, and Claude at high effort can use thousands of tokens before the title, which is a few words.
+      maxOutputTokens: 8_000,
     });
     const title = cleanTitle(text);
     if (!title) return;
