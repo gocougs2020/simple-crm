@@ -22,12 +22,16 @@ export async function imageForModel(bytes: Uint8Array): Promise<{ data: Uint8Arr
   const { format, width = 0, height = 0 } = await sharp(bytes).metadata();
   if (!FORMATS.has(format)) throw new Error(`This picture is really ${format}, which the model can't read.`);
   if (bytes.byteLength <= IMAGE_BYTES_MAX && Math.max(width, height) <= IMAGE_SIDE_MAX) return { data: bytes, mediaType: `image/${format}` };
-  const data = await sharp(bytes)
-    // Phone photos store which way up they are beside the pixels; the copy drops that, so turn it first.
-    .rotate()
-    .resize({ width: RESIZED_SIDE, height: RESIZED_SIDE, fit: "inside", withoutEnlargement: true })
-    .flatten({ background: "white" })
-    .jpeg({ quality: 85 })
-    .toBuffer();
+  const copy = (quality: number) =>
+    sharp(bytes)
+      // Phone photos store which way up they are beside the pixels; the copy drops that, so turn it first.
+      .rotate()
+      .resize({ width: RESIZED_SIDE, height: RESIZED_SIDE, fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "white" })
+      .jpeg({ quality })
+      .toBuffer();
+  let data = await copy(85);
+  // A very detailed picture can still be over. At 60 even pure noise at this size fits (2.7 million bytes).
+  if (data.byteLength > IMAGE_BYTES_MAX) data = await copy(60);
   return { data, mediaType: "image/jpeg" };
 }
