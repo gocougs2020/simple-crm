@@ -25,7 +25,7 @@ Set the project's function region (Vercel → Settings → Functions → Functio
 | `CRON_SECRET` | Any long random string. Vercel sends it to the cron endpoints |
 | `STRIPE_SECRET_KEY` | Optional. A **restricted** key with read access to Customers, Subscriptions, Invoices, Charges, Products, Prices and Payment Methods. Shows billing on every client, matched by the emails of the client's people |
 | `STRIPE_SECRET_KEY_<NAME>`, `STRIPE_ACCOUNT_LABEL_<NAME>` | Optional. One more Stripe account per key (`STRIPE_SECRET_KEY_A`, `STRIPE_SECRET_KEY_B`), each with the label the app shows for it. `<NAME>` is letters, digits and underscores; lowercased, it's the account's id in the database, so keep it once set |
-| `RESEND_WEBHOOK_SECRET` | Optional. Only if you create the Resend webhook yourself; otherwise Settings → Email domains → Connect webhook creates it and stores its secret. A webhook you create yourself needs the `inbox.*` events and, for delivery tracking, `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed` |
+| `RESEND_WEBHOOK_SECRET` | Optional, and recommended: with it, the webhook checks signatures without a database query. Set it when the Resend account is shared with other apps ([why](#a-resend-account-shared-with-other-apps)). It's the webhook's signing secret, from Resend → Webhooks. Without it, the secret stored by Settings → Email domains → Connect webhook is read from the database on every call. A webhook you create yourself needs the `inbox.*` events and, for delivery tracking, `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed` and `email.suppressed` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional, for push notifications. Generate once with `pnpm dlx web-push generate-vapid-keys` and keep them: changing them turns notifications off on every device until people turn them on again |
 | `VAPID_SUBJECT` | Optional. A `mailto:` or `https:` contact for push services, e.g. `mailto:it@acme.com`. Defaults to `NEXT_PUBLIC_SITE_URL` |
 | `AI_GATEWAY_API_KEY` | Required for the AI features (assistant, voice, dictation, summaries), on Vercel too. Create it in the Vercel dashboard → AI Gateway → API keys and set a budget on it: that budget caps what the CRM spends on AI. Without it the AI features are hidden. See [AGENT.md](AGENT.md) |
@@ -50,6 +50,24 @@ In the CRM, Settings → Email domains. Removing a domain or inbox here deletes 
 1. **Add a domain** (with "Receive email on this domain" on). Add the DNS records it shows (SPF, DKIM, and the MX record for receiving) at your DNS host, then **Verify**. Until a domain is verified, Resend only delivers to your own address. Use a subdomain (mail.acme.com) for receiving if your main domain's mail already goes to Google Workspace or Microsoft 365, since receiving needs the MX record.
 2. **Add inboxes** on that domain, like sales@ or hello@. Their mail shows in Email → Inbox and on the matching records.
 3. **Connect webhook** under Live updates, so new mail shows up within seconds and sent emails show whether they were delivered or bounced. (Without it, the cron syncs inboxes every 15 minutes and checks delivery hourly.) Open and click tracking are off by default, for deliverability; leave them off in Resend too. To use them, set `email.trackOpens` / `email.trackClicks` in `NEXT_PUBLIC_APP_CONFIG` (see [THEMING.md](THEMING.md)), turn the same tracking on for the domain in Resend, redeploy, and reconnect the webhook.
+
+### A Resend account shared with other apps
+
+Resend sends a webhook every event in the account, other apps' email included. Neon suspends the database after a few minutes without a query, so an event that isn't the CRM's must not cause one. Set these in Vercel, then redeploy:
+
+| Variable | Value |
+| --- | --- |
+| `RESEND_WEBHOOK_SECRET` | The signing secret of this deployment's webhook (Resend → Webhooks → the one ending in `/api/webhooks/resend`), including after connecting it from Settings. If that webhook is ever created again or its secret changes, update this too: it wins over the stored one, and a wrong one refuses every event |
+| `RESEND_DOMAINS` | The domains this CRM manages. Without it every inbox in the account counts as the CRM's, and mail to the other apps' inboxes is synced |
+| `NEXT_PUBLIC_APP_CONFIG` | Only if another deployment of this CRM uses the same account: give each its own tag, e.g. `{"email":{"appTag":"acme-crm"}}`. The default is `simple-crm` |
+
+The webhook then answers other apps' events with a 200 and no query:
+
+- **Delivery reports** (`email.*`): only email carrying this deployment's `app` tag is looked up. The CRM adds it to everything it sends through Resend's email API.
+- **Inboxes** (`inbox.*`): only inboxes on `RESEND_DOMAINS`, from a list cached for a few minutes. One that isn't on the list is looked up in Resend before it's ignored.
+- **Received mail** (`email.received`): only mail to the agent's forwarding address.
+
+Resend has no tags for email sent from an inbox (a reply, a forward, a new email from sales@), and email sent before the tag was added has none. The hourly check (`/api/cron/email-status`) updates the delivery status of those, up to an hour or so later. It can't see whether a bounce was permanent, and it stops looking once an email is delivered, so for them a bounce doesn't mark the person's address as bad and a later spam complaint doesn't unsubscribe them in the CRM. Resend's own suppression list still stops later email to such an address.
 
 ## 5. Deploy and set up
 

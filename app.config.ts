@@ -82,6 +82,13 @@ export type AppConfig = {
     trackOpens: boolean;
     /** Record and show link clicks (email.clicked). Same trade-off: Resend rewrites links through its own domain. */
     trackClicks: boolean;
+    /**
+     * Marks every email this deployment sends (Resend tag `app`), so the
+     * webhook can tell its delivery reports from those of other apps on the
+     * same Resend account without asking the database. Give each deployment
+     * that shares an account its own. Letters, digits, dashes and underscores.
+     */
+    appTag: string;
   };
   agent: {
     /**
@@ -342,6 +349,7 @@ const defaults = {
   email: {
     trackOpens: false,
     trackClicks: false,
+    appTag: "simple-crm",
   },
   agent: {
     enabled: true,
