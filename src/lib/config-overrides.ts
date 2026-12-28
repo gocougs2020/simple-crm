@@ -41,6 +41,9 @@ const ENUMS: Readonly<Record<string, readonly string[]>> = {
   "phone.forwardCallerId": ["caller", "number"],
 };
 
+/** What Resend allows in an email tag's value. */
+const EMAIL_TAG = /^[A-Za-z0-9_-]{1,256}$/;
+
 /** Paths that hold CSS colors and are written into a <style> tag. */
 function isCssPath(path: string): boolean {
   return (
@@ -93,6 +96,12 @@ function mergeInto(base: unknown, override: unknown, path: string, errors: strin
   if (allowed) {
     if (typeof override === "string" && allowed.includes(override)) return override;
     errors.push(`${path}: expected one of ${allowed.map((v) => `"${v}"`).join(", ")}`);
+    return base;
+  }
+
+  if (path === "email.appTag") {
+    if (typeof override === "string" && EMAIL_TAG.test(override)) return override;
+    errors.push(`${path}: expected 1 to 256 letters, digits, dashes or underscores`);
     return base;
   }
 

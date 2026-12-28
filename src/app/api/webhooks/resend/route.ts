@@ -3,25 +3,34 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getResend } from "@/lib/email";
 import { recordEmailEvent, type EmailEvent } from "@/lib/email/delivery";
-import { syncThread } from "@/lib/email/inbox";
+import { inboxInScope, syncThread } from "@/lib/email/inbox";
 import { handleReceived } from "@/lib/forwarding/inbound";
 
 export const maxDuration = 60;
+
+/** The signing secret saved by Settings → Email domains → Connect webhook. A query on every event, so only without RESEND_WEBHOOK_SECRET. */
+async function savedSecret() {
+  const db = await getDb();
+  const [ws] = await db.select({ email: schema.workspace.email }).from(schema.workspace).limit(1);
+  return ws?.email.webhookSecret;
+}
 
 /**
  * Resend calls this when mail arrives in (or leaves) a connected inbox, and
  * with delivery reports for email the CRM sent (sent, delivered, delayed,
  * bounced, complained, failed, suppressed). The signature is
- * checked against the secret saved when the webhook was connected (or
- * RESEND_WEBHOOK_SECRET). Anything we can't verify is refused, so this can't
- * be used to inject mail or fake a bounce.
+ * checked against RESEND_WEBHOOK_SECRET (or the secret saved when the webhook
+ * was connected). Anything we can't verify is refused, so this can't be used
+ * to inject mail or fake a bounce.
+ *
+ * A webhook hears about everything in the Resend account, other apps' email
+ * included. Each branch below decides whether an event is ours before its
+ * first query, so theirs never wake a database that sleeps when it's idle.
  */
 export async function POST(request: Request) {
   const resend = getResend();
   if (!resend) return new NextResponse("Not configured", { status: 404 });
-  const db = await getDb();
-  const [ws] = await db.select({ email: schema.workspace.email }).from(schema.workspace).limit(1);
-  const secret = process.env.RESEND_WEBHOOK_SECRET ?? ws?.email.webhookSecret;
+  const secret = process.env.RESEND_WEBHOOK_SECRET?.trim() || (await savedSecret());
   if (!secret) return new NextResponse("Not configured", { status: 404 });
 
   const payload = await request.text();
@@ -62,10 +71,11 @@ export async function POST(request: Request) {
     case "inbox.email.received":
     case "inbox.email.sent":
     case "inbox.thread.created":
-      await syncThread(event.data.inbox_id, event.data.thread_id);
+      if (await inboxInScope(event.data.inbox_id)) await syncThread(event.data.inbox_id, event.data.thread_id);
       break;
     case "inbox.thread.folder.updated":
-      await db.update(schema.inboxThreads).set({ folder: event.data.to, updatedAt: new Date() }).where(eq(schema.inboxThreads.resendThreadId, event.data.thread_id));
+      if (!(await inboxInScope(event.data.inbox_id))) break;
+      await (await getDb()).update(schema.inboxThreads).set({ folder: event.data.to, updatedAt: new Date() }).where(eq(schema.inboxThreads.resendThreadId, event.data.thread_id));
       break;
     default:
       break;

@@ -3,7 +3,7 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "dri
 import { getDb, schema } from "@/db";
 import type { DeliveryStatus } from "@/db/schema";
 import { recordEvent } from "@/lib/crm/events";
-import { getResend } from "@/lib/email";
+import { appTag, getResend } from "@/lib/email";
 import { appConfig } from "@/app.config";
 import { addressProblem, deliveryDetail, deliveryRank, engagementEvent, eventStatus, eventTag, movesForward, percent, statusFromLastEvent, type EmailEventData } from "./delivery-status";
 
@@ -15,8 +15,10 @@ import { addressProblem, deliveryDetail, deliveryRank, engagementEvent, eventSta
  * bounce or a spam complaint, protects the sending address: campaigns stop
  * going to that person, and their history says why.
  *
- * Reports for email this CRM didn't send (a Resend account shared with
- * another app) match no row and are acknowledged and ignored.
+ * Reports for email without this deployment's `app` tag (a Resend account
+ * shared with another app) are acknowledged before any query, so they never
+ * wake a sleeping database. Email Resend can't tag (sent from an inbox) and
+ * email from before the tag get their status from the hourly check below.
  */
 
 const o = schema.outboundEmails;
@@ -71,20 +73,23 @@ export async function protectAddress(addresses: string[], problem: "bounced" | "
 
 export type EmailEvent = { type: string; created_at?: string; data?: EmailEventData };
 
+/** Whether a report is about an email this deployment sent and tagged. The `type` tag can't tell: other apps use the same values. */
+const isOurEmail = (d: EmailEventData) => eventTag(d.tags, appTag.name) === appTag.value;
+
 export async function recordEmailEvent(event: EmailEvent): Promise<{ handled: boolean; status?: DeliveryStatus; retryLater?: boolean }> {
   // An open or click means it was delivered; one this deployment doesn't track is ignored.
   const engaged = engagementEvent(event.type, appConfig.email);
   const status = engaged ? "delivered" : eventStatus[event.type];
   const d = event.data ?? {};
   const id = d.email_id;
-  if (!status || !id) return { handled: false };
+  if (!status || !id || !isOurEmail(d)) return { handled: false };
   const at = new Date(event.created_at ?? d.created_at ?? Date.now());
   const db = await getDb();
 
   /**
    * No row for this email. A report can beat the insert that follows the send, so for email we
-   * always record, ask Resend to deliver it again rather than lose it. Anything else is someone
-   * else's email on a shared account: acknowledge it and touch nothing.
+   * always record, ask Resend to deliver it again rather than lose it. Anything else (an invite,
+   * a password reset) never gets a row: acknowledge it and touch nothing.
    */
   const noRow = () =>
     recordedTypes.has(eventTag(d.tags, "type") ?? "") && Date.now() - at.getTime() < ROW_GRACE_MS ? { handled: false, status, retryLater: true } : { handled: false };

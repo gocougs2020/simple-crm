@@ -126,6 +126,21 @@ export async function assertInboxInScope(inboxId: string) {
   if (!inEmailScope(inbox.email_address)) throw new InboxError(outOfScope);
 }
 
+/**
+ * Whether an inbox the webhook heard about is one this CRM manages, without
+ * touching the database. The cached list answers for the CRM's own inboxes;
+ * one that isn't on it may be minutes old, so Resend is asked before it's
+ * ignored. Throws when Resend can't answer, so the event is retried.
+ */
+export async function inboxInScope(inboxId: string): Promise<boolean> {
+  const listed = (await listInboxes()).find((i) => i.id === inboxId);
+  if (listed) return inEmailScope(listed.email_address);
+  const res = await resendOrThrow().inboxes.get(inboxId);
+  // Deleted since: there's nothing to sync, and retrying won't bring it back.
+  if (res.error?.name === "not_found") return false;
+  return inEmailScope(must(res, "load the inbox").email_address);
+}
+
 /** Refuses a domain outside RESEND_DOMAINS, so the CRM can't verify, change or remove another app's domain. */
 export async function assertDomainInScope(domainId: string) {
   if (!emailDomainsScoped) return;

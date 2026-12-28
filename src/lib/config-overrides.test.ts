@@ -8,7 +8,7 @@ const defaults: AppConfig = {
   brand: { name: "CRM", description: "Default" },
   theme: { brandColor: null, brandForeground: "#ffffff", tokens: {}, browserColor: "#fafafa" },
   layout: { defaultClientsView: "board" },
-  email: { trackOpens: false, trackClicks: false },
+  email: { trackOpens: false, trackClicks: false, appTag: "simple-crm" },
   agent: { enabled: true, freshChatMinutes: 5, voice: true, dictation: true, summaries: true, fileDescriptions: true, name: "Assistant", mentionName: "Assistant", chatModel: "a/chat", chatReasoning: "medium", summaryModel: "a/sum", summaryReasoning: "low", titleModel: "a/title", titleReasoning: "low", fileModel: "a/file", fileReasoning: "low", embeddingModel: "a/embed", voiceModel: "a/voice", transcriptionModel: "a/stt", suggestions: ["One"], viewerSuggestions: ["Two"], background: { enabled: true, model: "a/work", reasoning: "low", researchModel: "a/research", researchReasoning: "high", maxRunUsd: 0.75, monthlyBudgetUsd: 30, maxRunMinutes: 20, maxConcurrentPerUser: 3, maxBulkRecords: 50, clearAfterMinutes: 60 }, forwarding: { enabled: true, mailbox: "", perHour: 20, maxRounds: 8, maxChars: 40_000, maxAgeDays: 3 } },
   notifications: { morningHour: 7 },
   live: { pollSeconds: 30, idleMinutes: 10, chatPollSeconds: 5 },
@@ -69,8 +69,15 @@ describe("applyConfigOverrides", () => {
 
   it("turns email tracking on with booleans only", () => {
     const merged = applyConfigOverrides(defaults, { json: '{"email":{"trackOpens":true}}' });
-    assert.deepEqual(merged.email, { trackOpens: true, trackClicks: false });
+    assert.deepEqual(merged.email, { trackOpens: true, trackClicks: false, appTag: "simple-crm" });
     assert.throws(() => applyConfigOverrides(defaults, { json: '{"email":{"trackClicks":"yes"}}' }), /email\.trackClicks: expected boolean, got string/);
+  });
+
+  it("takes an email tag only in the characters Resend allows, so a bad one fails the build instead of every send", () => {
+    assert.equal(applyConfigOverrides(defaults, { json: '{"email":{"appTag":"acme_crm-2"}}' }).email.appTag, "acme_crm-2");
+    for (const bad of ["", "acme crm", "acme.crm", "café", "a".repeat(257), 7, null]) {
+      assert.throws(() => applyConfigOverrides(defaults, { json: JSON.stringify({ email: { appTag: bad } }) }), /email\.appTag: expected 1 to 256 letters, digits, dashes or underscores/);
+    }
   });
 
   it("allows new theme tokens but no other unknown keys", () => {

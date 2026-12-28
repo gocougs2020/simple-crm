@@ -2,6 +2,7 @@ import "server-only";
 import { Resend } from "resend";
 import { render } from "@react-email/render";
 import type { ReactElement } from "react";
+import { appConfig } from "@/app.config";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -43,6 +44,16 @@ export function getResend() {
   return resend;
 }
 
+type Tag = { name: string; value: string };
+
+/** Marks an email as this deployment's. Resend repeats it on the email's delivery reports, which is how the webhook knows them from other apps' (`isOurEmail`). */
+export const appTag: Tag = { name: "app", value: appConfig.email.appTag };
+
+/** An email's tags with ours added. Every send through Resend's email API needs it; one without it has its delivery reports ignored. */
+export function withAppTag(tags: Tag[] = []): Tag[] {
+  return [appTag, ...tags.filter((t) => t.name !== appTag.name)];
+}
+
 type SendArgs = {
   to: string | string[];
   cc?: string | string[];
@@ -53,7 +64,7 @@ type SendArgs = {
   html?: string;
   replyTo?: string;
   headers?: Record<string, string>;
-  tags?: { name: string; value: string }[];
+  tags?: Tag[];
   attachments?: { filename: string; content: Buffer; contentType: string }[];
   idempotencyKey?: string;
 };
@@ -69,7 +80,7 @@ export async function sendEmail({ idempotencyKey, ...args }: SendArgs): Promise<
     console.info(`\n[email:dev] to=${args.to}${args.cc ? ` cc=${args.cc}` : ""}${args.replyTo ? ` reply-to=${args.replyTo}` : ""}${files} subject="${args.subject}"\n${text.replace(/\s+\n/g, "\n").slice(0, 2000)}\n`);
     return { id: null };
   }
-  const payload = { ...args, from: args.from ?? emailFrom } as Parameters<Resend["emails"]["send"]>[0];
+  const payload = { ...args, from: args.from ?? emailFrom, tags: withAppTag(args.tags) } as Parameters<Resend["emails"]["send"]>[0];
   const { data, error } = await resend.emails.send(payload, idempotencyKey ? { idempotencyKey } : undefined);
   if (error) throw new Error(`Resend: ${error.message}`);
   return { id: data?.id ?? null };

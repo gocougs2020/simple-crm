@@ -12,7 +12,7 @@ import { phoneConfigured } from "@/lib/twilio/config";
 import { logSentText, sendText } from "@/lib/twilio/texts";
 import { signUnsubscribe } from "@/lib/auth";
 import { emailBrand } from "@/lib/brand";
-import { getResend, emailFrom, fromAs } from "@/lib/email";
+import { getResend, emailFrom, fromAs, withAppTag } from "@/lib/email";
 import { loadAttachments } from "./attachments";
 import CampaignEmail from "@/emails/campaign";
 import { escapeHtml, fillMergeTags, fillMergeTagsHtml, mergeValues, type MergeValues } from "./merge-tags";
@@ -229,10 +229,10 @@ export async function sendCampaign(campaignId: string, origin: string) {
             subject: fillMergeTags(c.subject, values),
             html,
             headers: { "List-Unsubscribe": `<${origin}/unsubscribe/one-click?t=${token}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-            tags: [
+            tags: withAppTag([
               { name: "type", value: "campaign" },
               { name: "campaign", value: c.id },
-            ],
+            ]),
           },
         };
       }),
