@@ -2165,9 +2165,10 @@ export const projectItems = pgTable(
   "project_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** "restrict", so deleting a project can never take an item someone is moving into it (src/lib/projects/delete.ts). */
     projectId: uuid("project_id")
       .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
+      .references(() => projects.id, { onDelete: "restrict" }),
     title: text("title").notNull(),
     /** Sanitized rich-text HTML, like a note's body. */
     body: text("body"),

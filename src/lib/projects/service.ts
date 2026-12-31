@@ -14,6 +14,7 @@ import { notifyEach, type Notice } from "@/lib/push/notify";
 import { actorFullName } from "@/lib/push/triggers";
 import { rankBetween } from "@/lib/rank";
 import { htmlToText, sanitizeHtml, textToHtml } from "@/lib/safe-html";
+import { deleteEmptyProject } from "./delete";
 import { cleanLinks, completedAtFor, itemInput, itemPatch, itemPath, MAX_COMMENT_LENGTH, mayDeleteItem, projectInput, projectPatch, type ItemLink } from "./rules";
 
 /**
@@ -267,16 +268,12 @@ export async function deleteProject(a: Actor, id: string) {
   if (items.some((i) => !mayDeleteItem(who, i))) {
     throw new ForbiddenError("This project has items teammates added. Move them to another project first, or ask an owner to delete it.");
   }
-  // Only the items checked above go, then the project only if nothing is left in it, in one statement: an item
-  // moved in meanwhile is never deleted with it.
+  // Only the items checked above go, then the project only if nothing is left in it: an item added or moved in
+  // meanwhile is never deleted with it.
   const itemIds = items.map((i) => i.id);
   await deleteFilesOf(itemIds);
   if (itemIds.length) await db.delete(projectItems).where(and(eq(projectItems.projectId, p.id), inArray(projectItems.id, itemIds)));
-  const [gone] = await db
-    .delete(projects)
-    .where(and(eq(projects.id, p.id), sql`not exists (select 1 from ${projectItems} i where i.project_id = ${p.id})`))
-    .returning({ id: projects.id });
-  if (!gone) throw new ActionError("Someone added an item to this project while you were deleting it. Look it over, then delete it again.");
+  if (!(await deleteEmptyProject(db, p.id))) throw new ActionError("Someone added an item to this project while you were deleting it. Look it over, then delete it again.");
   await recordEvent({ entityType: "project", entityId: p.id, action: "deleted", data: { name: p.name, items: itemIds.length }, ...stamp(a) });
 }
 
