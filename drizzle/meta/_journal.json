@@ -386,6 +386,13 @@
       "when": 1797357637859,
       "tag": "0054_contract-imports",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798692742582,
+      "tag": "0055_project-items-restrict-delete",
+      "breakpoints": true
     }
   ]
 }
